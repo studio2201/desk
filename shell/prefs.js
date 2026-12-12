@@ -141,11 +141,11 @@ function build_grid_page(ext_settings, settings, signals) {
         ['icon-size', 'start-corner', 'arrange-order', 'sort-special-folders'],
         () => {
             const s_idx = Math.max(0, ICON_SIZES.indexOf(settings.icon_size()));
-            if (sz_combo.get_active() !== s_idx) sz_combo.set_active(s_idx);
+            if (sz_combo.selected !== s_idx) sz_combo.selected = s_idx;
             const c_idx = Math.max(0, START_CORNERS.indexOf(settings.start_corner()));
-            if (cr_combo.get_active() !== c_idx) cr_combo.set_active(c_idx);
+            if (cr_combo.selected !== c_idx) cr_combo.selected = c_idx;
             const o_idx = Math.max(0, ARRANGE_ORDERS.indexOf(settings.arrange_order()));
-            if (ord_combo.get_active() !== o_idx) ord_combo.set_active(o_idx);
+            if (ord_combo.selected !== o_idx) ord_combo.selected = o_idx;
             if (sp_sw.active !== settings.sort_special_folders()) sp_sw.active = settings.sort_special_folders();
         },
         signals,

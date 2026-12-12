@@ -3,8 +3,10 @@
 
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
-import { compute_dropped_file_slots,
-    compute_grid_positions, parse_uri_list, snap_pixel_to_slot, sort_desktop_entries } from '../core/desktop/desktop_grid.js';
+import {
+    compute_dropped_file_slots, compute_grid_positions, is_desktop_trust_satisfied,
+    is_home_desktop_dir, parse_uri_list, snap_pixel_to_slot, sort_desktop_entries,
+} from '../core/desktop/desktop_grid.js';
 import { NETWORK_SCHEMES, is_network_mount, load_square_image_gicon } from '../shell/desktop/file_scanner.js';
 import {
     ICON_PIXEL_SIZES,
@@ -126,6 +128,15 @@ function verify_grid_layout(settings, by_name) {
     assert(snapped.col === 3 && snapped.row === 2, 'snap pixel to grid slot');
     settings.prune_icon_positions(new Set());
     assert(Object.keys(settings.icon_positions()).length === 0, 'prune empty desktop positions');
+    assert(compute_grid_positions(300, WORKAREA, 112, 108).length === 300, 'supports >256 grid slots');
+}
+
+function verify_safety_guards() {
+    assert(is_desktop_trust_satisfied('true', 0o644), 'trusted metadata attr satisfies trust');
+    assert(is_desktop_trust_satisfied(null, 0o755), 'executable bit satisfies trust');
+    assert(!is_desktop_trust_satisfied(null, 0o644), 'untrusted non-exec desktop file rejected');
+    assert(is_home_desktop_dir('/home/u', '/home/u') && is_home_desktop_dir('/home/u/', '/home/u'), 'home desktop');
+    assert(!is_home_desktop_dir('/home/u/Desktop', '/home/u'), 'subdir Desktop allowed');
 }
 
 function verify_icon_styles() {
@@ -173,6 +184,12 @@ function verify_drop_slots(by_name) {
     });
     assert(auto_slots.length === 2 &&
         auto_slots[0].col === 0 && auto_slots[0].row === 4 && auto_slots[1].row === 5, 'auto occupancy');
+    const nan_slots = compute_dropped_file_slots(
+        { count: 2, start_col: Number.NaN, start_row: Number.NaN },
+        { workarea: WORKAREA, cell_width: 112, cell_height: 108 },
+    );
+    assert(nan_slots.length === 2 && Number.isFinite(nan_slots[0].x) && Number.isFinite(nan_slots[0].y),
+        'NaN start coords sanitized');
 }
 
 async function verify_gtk_pages(ext_settings, settings) {
@@ -213,6 +230,7 @@ async function verify_behavioral_and_gtk_suite() {
         verify_setting_clamps(settings);
         const by_name = verify_entry_sorting();
         verify_grid_layout(settings, by_name);
+        verify_safety_guards();
         verify_icon_styles();
         await verify_gicon_asset(tmp_dir);
         verify_uri_parsing();

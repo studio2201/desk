@@ -13,8 +13,10 @@ import { DesktopContextMenu, move_uri_to_target } from './context_menu.js';
 import { compute_grid_positions, snap_pixel_to_slot, sort_desktop_entries } from '../../core/desktop/desktop_grid.js';
 import { DesktopFileScanner } from './file_scanner.js';
 import { DesktopIconTile, refresh_file_manager_cache } from './icon_tile.js';
-import { _clear_drop_previews,
-    _show_slot_preview, _setup_drag_monitor, _prefetch_ext_dnd, _complete_external_drop } from './desktop_dnd.js';
+import {
+    _attach_canvas_gestures, _clear_drop_previews, _show_slot_preview, _setup_drag_monitor,
+    _prefetch_ext_dnd, _complete_external_drop,
+} from './desktop_dnd.js';
 
 const RESCAN_SETTING_KEYS = Object.freeze(['show-home',
     'show-trash', 'show-volumes', 'show-network-volumes', 'show-hidden-files']);
@@ -35,6 +37,7 @@ export class DesktopManager {
         this.settings = new ExtensionSettings(this.ext_settings);
         this.stylesheet_file = this.selected_id = this.dragged_entry = this.dragged_tile = null;
         this.ext_dnd_source = this.ext_dnd_uris = this.ext_hover_target = this.drag_monitor = null;
+        this.ext_dnd_cancellable = null; this.ext_drop_confirmed = this.ext_drop_is_copy = this._reloading_theme = false;
         this.canvases = []; this.entries = []; this.signals = [];
         this.fm_cache = { win_map: {}, locs: [] };
         this.load_theme();
@@ -43,10 +46,9 @@ export class DesktopManager {
         this.scanner = new DesktopFileScanner(this.settings, (entries) => {
             this.entries = entries;
             const ids = new Set(entries.map((e) => e.id));
-            this.settings.prune_icon_positions(ids);
             if (this.dragged_entry && !ids.has(this.dragged_entry.id)) this.dragged_entry = this.dragged_tile = null;
             this._render_tiles();
-        });
+        }, (entry_id, gicon) => this._update_tile_icon(entry_id, gicon));
         this._bind_signals();
         this.scanner.scan_now();
     }
@@ -77,13 +79,33 @@ export class DesktopManager {
         if (has('icon-positions')) sub(this.ext_settings, 'changed::icon-positions', () => this._sync_tile_positions());
         for (const [obj,
             sig] of [[Main.layoutManager, 'monitors-changed'], [global.display, 'workareas-changed']]) sub(obj, sig, rebuild);
+        sub(St.ThemeContext.get_for_stage(global.stage), 'changed', () => {
+            if (this._reloading_theme) return;
+            this._reloading_theme = true;
+            try { this.unload_theme(); this.load_theme(); } finally { this._reloading_theme = false; }
+        });
         sub(global.display?.get_selection?.(), 'owner-changed', (_s, t, src) => {
             if (t === Meta.SelectionType.SELECTION_DND &&
                 src) { this.ext_dnd_source = src; this.ext_dnd_uris = this.ext_dnd_reading = null; this._prefetch_ext_dnd(); }
         });
-        sub(Main.xdndHandler,
-            'drag-begin', () => { this.ext_hover_target = this.ext_dnd_reading = null; this._prefetch_ext_dnd(); });
+        sub(Main.xdndHandler, 'drag-begin', () => {
+            this.ext_dnd_cancellable?.cancel();
+            this.ext_dnd_cancellable = this.ext_hover_target = this.ext_dnd_reading = null;
+            this.ext_drop_confirmed = this.ext_drop_is_copy = false;
+            this._prefetch_ext_dnd();
+        });
         sub(Main.xdndHandler, 'drag-end', () => this._complete_external_drop());
+    }
+    _capture_ext_drop() {
+        this.ext_drop_confirmed = true;
+        const mods = global.get_pointer?.()[2] ?? 0;
+        this.ext_drop_is_copy = Boolean(mods & Clutter.ModifierType.CONTROL_MASK);
+    }
+    _update_tile_icon(entry_id, gicon) {
+        for (const c of this.canvases) {
+            const tile = c.tiles.get(entry_id);
+            if (tile) tile.icon?.set_gicon(gicon);
+        }
     }
     _get_target_monitors() {
         const monitors = Main.layoutManager?.monitors || [];
@@ -108,7 +130,7 @@ export class DesktopManager {
     }
     _move_tile_to_canvas_point(source_tile, local_wa, tx, ty) {
         this._clear_drop_previews();
-        if (Main.xdndHandler && source_tile === Main.xdndHandler) return true;
+        if (Main.xdndHandler && source_tile === Main.xdndHandler) { this._capture_ext_drop(); return true; }
         if (!source_tile?.entry?.id) return false;
         const dims = compute_cell_dimensions(this.settings.icon_size());
         const snapped = snap_pixel_to_slot(tx - dims.width / 2,
@@ -139,41 +161,7 @@ export class DesktopManager {
                 },
                 acceptDrop: (source, _drag_actor, tx, ty) => this._move_tile_to_canvas_point(source, local_wa, tx, ty),
             };
-            if (typeof Clutter.ClickGesture === 'function') {
-                const add_bg = (name, btn, on_rec) => {
-                    const g = new Clutter.ClickGesture({ required_button: btn, recognize_on_press: true });
-                    g.connect('should-handle-sequence',
-                        (_g, ev) => (global.stage?.get_event_actor?.(ev) || ev?.get_source?.()) === actor);
-                    g.connect('may-recognize', () => {
-                        const { x, y } = g.get_coords_abs();
-                        return global.stage?.get_actor_at_pos?.(Clutter.PickMode.REACTIVE, x, y) === actor;
-                    });
-                    g.connect('recognize', () => on_rec(g));
-                    if (typeof actor.add_action_full === 'function' &&
-                        Clutter.EventPhase?.TARGET !== undefined) actor.add_action_full(name, Clutter.EventPhase.TARGET, g);
-                    else actor.add_action(g);
-                };
-                add_bg('seabed-bg-context', Clutter.BUTTON_SECONDARY, (g) => {
-                    this._select_tile(null);
-                    const { x, y } = g.get_coords_abs();
-                    this.context_menu?.open_for_background(x, y);
-                });
-                add_bg('seabed-bg-select',
-                    Clutter.BUTTON_PRIMARY, () => { this._select_tile(null); this.context_menu?.close(); });
-            } else {
-                canvas.press_sig = actor.connect('button-press-event', (_actor, event) => {
-                    if (event.get_source() !== actor) return Clutter.EVENT_PROPAGATE;
-                    const btn = event.get_button();
-                    if (btn === 1) { this._select_tile(null); this.context_menu?.close(); return Clutter.EVENT_PROPAGATE; }
-                    if (btn === 3) {
-                        const [sx, sy] = event.get_coords();
-                        this._select_tile(null);
-                        this.context_menu?.open_for_background(sx, sy);
-                        return Clutter.EVENT_STOP;
-                    }
-                    return Clutter.EVENT_PROPAGATE;
-                });
-            }
+            _attach_canvas_gestures(this, canvas, actor);
             bg_group.add_child(actor);
             this.canvases.push(canvas);
         }
@@ -217,6 +205,7 @@ export class DesktopManager {
                     this.ext_hover_target = { kind: 'tile', uri: t.entry.uri };
                 }
             },
+            on_ext_tile_drop: () => this._capture_ext_drop(),
             on_drop_into_entry: (s, d) => {
                 this._clear_drop_previews();
                 return move_uri_to_target(s.uri, d.uri, () => this.scanner?.schedule_rescan(60));
@@ -242,6 +231,8 @@ export class DesktopManager {
         if (this.drag_monitor && DND && typeof DND.removeDragMonitor === 'function') {
             DND.removeDragMonitor(this.drag_monitor); this.drag_monitor = null;
         }
+        this.ext_dnd_cancellable?.cancel();
+        this.ext_dnd_cancellable = null;
         for (const [obj, id] of this.signals) { try { obj.disconnect(id); } catch (_e) { /* ignore */ } }
         this.signals.length = 0;
         this.scanner?.destroy(); this.context_menu?.destroy();

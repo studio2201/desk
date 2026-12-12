@@ -2,7 +2,6 @@
 // Libadwaita About & Support page for Seabed release details, license, and community links.
 
 import Adw from 'gi://Adw';
-import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk';
 
 function add_link_row(group, title, subtitle, button_label, url, fallback_url = null) {
@@ -13,15 +12,14 @@ function add_link_row(group, title, subtitle, button_label, url, fallback_url = 
         css_classes: ['pill'],
     });
     btn.connect('clicked', () => {
-        let ok = false;
-        try {
-            ok = Boolean(Gio.AppInfo.launch_default_for_uri(url, null));
-        } catch (_e) {
-            ok = false;
-        }
-        if (!ok && fallback_url) {
-            try { Gio.AppInfo.launch_default_for_uri(fallback_url, null); } catch (_e2) { /* ignore */ }
-        }
+        const win = btn.get_root?.() || null;
+        new Gtk.UriLauncher({ uri: url }).launch(win, null, (launcher, res) => {
+            try {
+                launcher.launch_finish(res);
+            } catch (_e) {
+                if (fallback_url) new Gtk.UriLauncher({ uri: fallback_url }).launch(win, null, null);
+            }
+        });
     });
     row.add_suffix(btn);
     row.activatable_widget = btn;
@@ -32,7 +30,7 @@ function build_support_group() {
     const support_group = new Adw.PreferencesGroup({
         title: 'Support &amp; Community',
         description: 'If Seabed improves your daily workflow alongside Kelp, Reef, and Shoal, starring the ' +
-            'repository or sponsoring development helps keep GNOME 45–50 support fast and rock-solid.',
+            'repository or sponsoring development helps keep GNOME 51 support fast and rock-solid.',
     });
 
     add_link_row(
@@ -67,14 +65,14 @@ function build_support_group() {
     return support_group;
 }
 
-export function build_about_page(version_name = 'v1.9.2') {
+export function build_about_page(version_name = 'v1.9.3') {
     const page = new Adw.PreferencesPage({
         title: 'About & Support',
         icon_name: 'help-about-symbolic',
     });
 
     const header_group = new Adw.PreferencesGroup({
-        title: 'Seabed — Wayland-Native Desktop Icons for GNOME 45–50',
+        title: 'Seabed — Wayland-Native Desktop Icons for GNOME 51',
         description: 'Zero-subprocess desktop icon grid rendering ~/Desktop files, Home, Trash, and mounted drives ' +
             'natively inside the compositor background layer alongside Kelp, Reef, and Shoal.',
     });
@@ -83,7 +81,7 @@ export function build_about_page(version_name = 'v1.9.2') {
         title: 'Seabed Release Version',
         subtitle: 'Zero-subprocess, zero-telemetry Wayland desktop icons extension for GNOME Shell',
     });
-    const clean_ver = String(version_name || '1.6.1').replace(/^v/, '');
+    const clean_ver = String(version_name || '1.9.3').replace(/^v/, '');
     ver_row.add_suffix(new Gtk.Label({
         label: `v${clean_ver}`, valign: Gtk.Align.CENTER, css_classes: ['monospace'],
     }));

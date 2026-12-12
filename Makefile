@@ -12,7 +12,7 @@ build:
 	@mkdir -p $(DIST)/schemas $(DIST)/ui $(DIST)/core
 	@cp -r core/. $(DIST)/core/
 	@cp -r shell/. $(DIST)/shell/
-	@rm -rf $(DIST)/shell/brand
+	@rm -rf $(DIST)/shell/brand $(DIST)/shell/schemas $(DIST)/shell/icons
 	@rm -f $(DIST)/shell/ui/*.css
 	@cp shell/schemas/*.gschema.xml $(DIST)/schemas/
 	@cp shell/ui/*.css $(DIST)/ui/
@@ -29,6 +29,7 @@ verify: test
 	@harbor verify $(NAME)
 install: pack
 	@mkdir -p $(EXTDIR) && rm -rf $(EXTDIR)/* && cp -r $(DIST)/. $(EXTDIR)/
+	@rm -f $(EXTDIR)/*.shell-extension.zip
 	@glib-compile-schemas $(EXTDIR)/schemas
 clean:
 	@rm -rf $(DIST)

@@ -33,7 +33,7 @@ Derived from [Desktop Icons NG (DING)](https://gitlab.com/rastersoft/desktop-ico
 
 ## Quick Install
 
-Download `seabed@studio2201.github.io.shell-extension.zip` from [**GitHub Releases (`v1.9.2`)**](https://github.com/studio2201/seabed/releases/latest):
+Download `seabed@studio2201.github.io.shell-extension.zip` from [**GitHub Releases (`v1.9.3`)**](https://github.com/studio2201/seabed/releases/latest):
 
 ```bash
 gnome-extensions install --force seabed@studio2201.github.io.shell-extension.zip
@@ -55,7 +55,7 @@ gnome-extensions prefs seabed@studio2201.github.io
 | **1. Desktop & Icons** | Show Personal Home Folder, Show Trash Icon (`trash:///`), Show Mounted External Drives, Show Network Drives, Show Hidden Files (`.dotfiles`), Show Symlink Emblem Badge, Single-Click to Open, Show on All Monitors, and **Reset to Seabed Defaults**. |
 | **2. Grid & Sorting** | Icon Size (`Tiny 32px`, `Small 36px`, `Standard 48px`, `Large 64px`), Start Corner (`Top Left`, `Top Right`, `Bottom Left`, `Bottom Right`), Arrange Order (`Name A -> Z`, `Name Z -> A`, `Modified Time`, `Kind / Type`, `File Size`), and Sort Special Folders Alongside Files toggle. |
 | **3. Appearance & Borders** | Dark Text in Icon Labels (for light wallpapers), Show Selection & Hover Border Ring, Accent Border Color picker, **Quick Color Presets** (*Gruvbox Amber*, *Kelp Emerald*, *Ocean Cyan*, *Coral Red*), **Sync Color Across Suite** (`Sync Suite Color` across all installed Studio 2201 extensions), Border Width (`0–8 px`), and Border Corner Radius (`0–24 px`). |
-| **4. About & Support** | Release version (`v1.9.2`), `GPL-3.0-or-later` license & Desktop Icons NG attribution, **Star Seabed on GitHub**, **Tuition, Not Coffee — Help send my daughter to college**, **Project Website**, and **Report an Issue**. |
+| **4. About & Support** | Release version (`v1.9.3`), `GPL-3.0-or-later` license & Desktop Icons NG attribution, **Star Seabed on GitHub**, **Tuition, Not Coffee — Help send my daughter to college**, **Project Website**, and **Report an Issue**. |
 
 ---
 
@@ -70,15 +70,13 @@ Seabed works out of the box across **GNOME Shell 51** on **Fedora, Debian, Ubunt
 
 ## Verification & Development
 
-Seabed enforces strict architectural invariants (`16..=256` lines per `.js` file, `<= 200` chars per line, `<= 8` visible entries per directory, zero banned filenames, and strict process-boundary separation between `prefs.js` and compositor modules) verified by `tests/verify.js`:
+Seabed enforces strict architectural invariants (`16..=256` lines per `.js` file, `<= 128` chars per line, `<= 8` visible entries per directory, zero banned filenames, and strict process-boundary separation between `prefs.js` and compositor modules) verified by `make test` and `make verify`:
 
 ```bash
-xmllint --noout extension/schemas/*.xml
-glib-compile-schemas --strict --dry-run extension/schemas
-gjs -m tests/verify.js
-gnome-extensions pack extension --force --out-dir=dist \
-  --schema=schemas/org.gnome.shell.extensions.seabed.gschema.xml \
-  --extra-source=desktop --extra-source=ui
+xmllint --noout shell/schemas/*.xml
+glib-compile-schemas --strict --dry-run shell/schemas
+make test
+make pack
 pipx run shexli dist/seabed@studio2201.github.io.shell-extension.zip
 ```
 

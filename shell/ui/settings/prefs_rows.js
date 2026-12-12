@@ -25,14 +25,15 @@ export function make_spin_row(title, subtitle, value, min, max, step, on_change)
 }
 
 export function make_combo_row(title, subtitle, items, active_idx, on_change) {
-    const row = new Adw.ActionRow({ title, subtitle });
-    const combo = new Gtk.ComboBoxText({ valign: Gtk.Align.CENTER });
-    for (const item of items) combo.append_text(item);
-    combo.set_active(active_idx >= 0 && active_idx < items.length ? active_idx : -1);
-    combo.connect('changed', () => on_change(combo.get_active()));
-    row.add_suffix(combo);
-    row.activatable_widget = combo;
-    return [row, combo];
+    const safe_idx = active_idx >= 0 && active_idx < items.length ? active_idx : 0;
+    const row = new Adw.ComboRow({
+        title,
+        subtitle,
+        model: Gtk.StringList.new(items),
+        selected: safe_idx,
+    });
+    row.connect('notify::selected', () => on_change(row.selected));
+    return [row, row];
 }
 
 export function bind_settings_keys(ext_settings, keys, sync_fn, signals) {

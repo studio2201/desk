@@ -100,7 +100,7 @@ export class ExtensionSettings {
         if (!this.ext.settings_schema?.has_key('icon-positions')) return;
         const clean = {};
         if (map && typeof map === 'object') {
-            const entries = Object.entries(map).slice(-256);
+            const entries = Object.entries(map).slice(-320);
             for (const [k, v] of entries) {
                 if (v && typeof v.col === 'number' && typeof v.row === 'number') {
                     clean[k] = {
@@ -141,23 +141,28 @@ export class ExtensionSettings {
     }
 
     reset_defaults() {
-        this.set_icon_size('standard');
-        this.set_start_corner('top-left');
-        this.set_arrange_order('NAME');
-        this.set_sort_special_folders(false);
-        this.set_show_home(true);
-        this.set_show_trash(true);
-        this.set_show_volumes(true);
-        this.set_show_network_volumes(false);
-        this.set_show_hidden_files(false);
-        this.set_show_link_emblem(true);
-        this.set_dark_text_in_labels(false);
-        this.set_single_click_open(false);
-        this.set_multi_monitor(false);
-        this.set_show_selection_border(true);
-        this.set_border_width(2);
-        this.set_border_radius(12);
-        this.set_border_color_rgba('rgb(255,0,0)');
-        this.clear_icon_positions();
+        this.ext.delay?.();
+        try {
+            this.set_icon_size('standard');
+            this.set_start_corner('top-left');
+            this.set_arrange_order('NAME');
+            this.set_sort_special_folders(false);
+            this.set_show_home(true);
+            this.set_show_trash(true);
+            this.set_show_volumes(true);
+            this.set_show_network_volumes(false);
+            this.set_show_hidden_files(false);
+            this.set_show_link_emblem(true);
+            this.set_dark_text_in_labels(false);
+            this.set_single_click_open(false);
+            this.set_multi_monitor(false);
+            this.set_show_selection_border(true);
+            this.set_border_width(2);
+            this.set_border_radius(12);
+            this.set_border_color_rgba('rgb(255,0,0)');
+            this.clear_icon_positions();
+        } finally {
+            this.ext.apply?.();
+        }
     }
 }

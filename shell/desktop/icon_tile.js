@@ -11,6 +11,7 @@ import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { build_label_inline_style, build_tile_inline_style, compute_cell_dimensions } from '../../core/ui/tile_style.js';
 import { is_drop_target_entry } from './context_menu.js';
+import { make_launch_ctx, open_uri_with_ctx } from './file_actions.js';
 
 const DOUBLE_CLICK_MS = 400;
 
@@ -50,17 +51,13 @@ export function find_open_file_manager_target_at(sx, sy, cache) {
             }
         }
         if (!meta_win) return null;
-        const win_map = cache?.win_map || {}, locs = cache?.locs || [];
+        const win_map = cache?.win_map || {};
         const obj_path = meta_win.get_gtk_window_object_path?.() || '';
         if (obj_path) {
             for (const [key, uris] of Object.entries(win_map)) {
                 if ((key === obj_path || key.endsWith(obj_path)) && Array.isArray(uris) && uris.length > 0) return uris[0];
             }
         }
-        const app_id = (meta_win.get_gtk_application_id?.() || '').toLowerCase();
-        const wm_cls = (meta_win.get_wm_class?.() || '').toLowerCase();
-        const is_fm = app_id.includes('nautilus') || wm_cls.includes('nautilus') || app_id.includes('filemanager');
-        if (is_fm && Array.isArray(locs) && locs.length > 0) return locs[0];
     } catch (_e) { /* ignore */ }
     return null;
 }
@@ -68,20 +65,11 @@ export function find_open_file_manager_target_at(sx, sy, cache) {
 export function launch_desktop_entry(entry) {
     if (!entry) return;
     if (entry.is_desktop_launcher) {
-        if (!entry.path) return;
-        try {
-            const app = GioUnix.DesktopAppInfo.new_from_filename(entry.path);
-            if (app) app.launch([], null);
-        } catch (_e) { /* refuse to open untrusted/broken .desktop launcher as text document */ }
+        if (!entry.path || !entry.trusted) return;
+        try { GioUnix.DesktopAppInfo.new_from_filename(entry.path)?.launch([], make_launch_ctx()); } catch (_e) { /* ignore */ }
         return;
     }
-    if (entry.uri) {
-        try {
-            Gio.AppInfo.launch_default_for_uri_async(entry.uri, null, null, null);
-        } catch (_e2) {
-            try { Gio.AppInfo.launch_default_for_uri(entry.uri, null); } catch (_e3) { /* ignore */ }
-        }
-    }
+    open_uri_with_ctx(entry.uri);
 }
 
 export class DesktopIconTile {
@@ -97,7 +85,7 @@ export class DesktopIconTile {
 
         this.actor = new St.Button({
             style_class: 'seabed-icon-tile', reactive: true, can_focus: true,
-            track_hover: true, button_mask: St.ButtonMask.ONE,
+            track_hover: true, button_mask: St.ButtonMask.PRIMARY ?? St.ButtonMask.ONE,
         });
         this.actor._delegate = this;
 
@@ -116,40 +104,34 @@ export class DesktopIconTile {
         });
         this.icon_stack.add_child(this.icon);
         this.emblem = new St.Icon({
-            icon_name: 'emblem-symbolic-link',
+            icon_name: 'emblem-symbolic-link', style_class: 'seabed-emblem-badge',
             icon_size: Math.max(12, Math.round(dims.icon_px * 0.32)),
-            style_class: 'seabed-emblem-badge',
             x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.END,
         });
-        this.icon_stack.add_child(this.emblem);
-        vbox.add_child(this.icon_stack);
-
+        this.icon_stack.add_child(this.emblem); vbox.add_child(this.icon_stack);
         this.label = new St.Label({ text: entry.name, style_class: 'seabed-icon-label', x_align: Clutter.ActorAlign.CENTER });
         const ct = this.label.clutter_text;
         if (ct) {
-            ct.set_line_wrap(true);
-            ct.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR);
-            ct.set_ellipsize(Pango.EllipsizeMode.END);
-            ct.set_single_line_mode(false);
+            ct.set_line_wrap(true); ct.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR);
+            ct.set_ellipsize(Pango.EllipsizeMode.END); ct.set_single_line_mode(false);
         }
-        vbox.add_child(this.label);
-        this.actor.set_child(vbox);
-
+        vbox.add_child(this.label); this.actor.set_child(vbox);
         this._hover_sig = this.actor.connect('notify::hover', () => {
             this.hovered = Boolean(this.actor.hover);
             this.sync_style();
         });
-        this._press_sig = 0;
-        this._click_sig = this.actor.connect('clicked', () => this._activate_primary());
+        this._press_sig = 0; this._click_sig = this.actor.connect('clicked', () => this._activate_primary());
+        this._drag_begin_sig = this._drag_end_sig = 0;
+        this._right_gesture = null;
         if (typeof Clutter.ClickGesture === 'function') {
-            const right_gesture = new Clutter.ClickGesture({ required_button: Clutter.BUTTON_SECONDARY,
+            this._right_gesture = new Clutter.ClickGesture({ required_button: Clutter.BUTTON_SECONDARY,
                 recognize_on_press: true });
-            right_gesture.connect('recognize', () => {
+            this._right_gesture.connect('recognize', () => {
                 this.callbacks?.on_select?.(this);
-                const { x, y } = right_gesture.get_coords_abs();
+                const { x, y } = this._right_gesture.get_coords_abs();
                 this.callbacks?.on_context_menu?.(this, x, y);
             });
-            this.actor.add_action(right_gesture);
+            this.actor.add_action(this._right_gesture);
         } else {
             this._press_sig = this.actor.connect('button-press-event', (_actor, event) => {
                 if (event.get_button() === 3) {
@@ -163,12 +145,12 @@ export class DesktopIconTile {
         }
         if (DND && typeof DND.makeDraggable === 'function') {
             this._draggable = DND.makeDraggable(this.actor, { restoreOnSuccess: false, dragActorOpacity: 215 });
-            this._draggable.connect('drag-begin', () => {
+            this._drag_begin_sig = this._draggable.connect('drag-begin', () => {
                 this._dragging = true;
                 this.callbacks?.on_select?.(this);
                 this.callbacks?.on_drag_begin?.(this);
             });
-            this._draggable.connect('drag-end', () => {
+            this._drag_end_sig = this._draggable.connect('drag-end', () => {
                 this._dragging = false;
                 this.callbacks?.on_drag_end?.(this);
             });
@@ -202,7 +184,10 @@ export class DesktopIconTile {
     }
     acceptDrop(source) {
         if (!is_drop_target_entry(this.entry)) return false;
-        if (Main.xdndHandler && source === Main.xdndHandler) return true;
+        if (Main.xdndHandler && source === Main.xdndHandler) {
+            this.callbacks?.on_ext_tile_drop?.(this);
+            return true;
+        }
         if (!source || source === this || !source.entry || source.entry.is_special) return false;
         return Boolean(this.callbacks?.on_drop_into_entry?.(source.entry, this.entry));
     }
@@ -239,16 +224,28 @@ export class DesktopIconTile {
             border_width: this.drop_hovered ? Math.max(2, this.settings.border_width()) : this.settings.border_width(),
             border_radius: this.settings.border_radius(), border_color: this.settings.border_color_rgba(),
         }));
-        this.label.set_style(build_label_inline_style(this.settings.dark_text_in_labels()));
+        const label_h = Math.max(24, dims.height - dims.icon_px - 18);
+        this.label.set_style(`${build_label_inline_style(this.settings.dark_text_in_labels())} max-height: ${label_h}px;`);
     }
     destroy() {
+        if (this._draggable) {
+            if (this._dragging || this._draggable._dragInProgress) {
+                this._draggable._dragCancellable = false;
+                try { this._draggable._cancelDrag?.(0); } catch (_e) { /* ignore */ }
+            }
+            if (this._drag_begin_sig) this._draggable.disconnect(this._drag_begin_sig);
+            if (this._drag_end_sig) this._draggable.disconnect(this._drag_end_sig);
+            this._drag_begin_sig = this._drag_end_sig = 0;
+            this._draggable = null;
+        }
         if (this.actor) {
             this.actor._delegate = null;
-            if (this._hover_sig) { this.actor.disconnect(this._hover_sig); this._hover_sig = 0; }
-            if (this._press_sig) { this.actor.disconnect(this._press_sig); this._press_sig = 0; }
-            if (this._click_sig) { this.actor.disconnect(this._click_sig); this._click_sig = 0; }
-            this.actor.destroy();
-            this.actor = null;
+            if (this._right_gesture) { try { this.actor.remove_action(this._right_gesture); } catch (_e2) {} }
+            for (const sig of ['_hover_sig', '_press_sig', '_click_sig']) {
+                if (this[sig]) { this.actor.disconnect(this[sig]); this[sig] = 0; }
+            }
+            this._right_gesture = null;
+            this.actor.destroy(); this.actor = null;
         }
     }
 }

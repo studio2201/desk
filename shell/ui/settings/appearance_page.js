@@ -2,6 +2,7 @@
 // Libadwaita Appearance & Borders page for Seabed icon labels and accent border styling.
 
 import Adw from 'gi://Adw';
+import GLib from 'gi://GLib';
 import Gdk from 'gi://Gdk';
 import Gtk from 'gi://Gtk';
 import { format_rgba, parse_rgba, sync_color_across_suite } from './color.js';
@@ -52,8 +53,9 @@ function build_border_color_row(settings) {
     });
     const rgba = new Gdk.RGBA();
     if (!rgba.parse(settings.border_color_rgba())) rgba.parse('rgb(255,0,0)');
-    const button = new Gtk.ColorButton({ rgba, use_alpha: true, valign: Gtk.Align.CENTER });
-    button.connect('color-set', () => settings.set_border_color_rgba(button.get_rgba().to_string()));
+    const dialog = new Gtk.ColorDialog({ with_alpha: true });
+    const button = new Gtk.ColorDialogButton({ dialog, rgba, valign: Gtk.Align.CENTER });
+    button.connect('notify::rgba', () => settings.set_border_color_rgba(button.get_rgba().to_string()));
     row.add_suffix(button);
     row.activatable_widget = button;
     return { row, button };
@@ -82,12 +84,22 @@ function build_preset_row(settings, color_button) {
 function build_suite_sync_row(settings) {
     const row = new Adw.ActionRow({
         title: 'Sync Color Across Suite',
-        subtitle: 'Apply this accent border color to all installed Studio 2201 extensions (Coral, Kelp, Reef, Seabed)',
+        subtitle: 'Apply this accent border color to all installed Studio 2201 extensions (Coral, Kelp, Reef, Seabed, Shoal)',
     });
     const button = new Gtk.Button({ label: 'Sync Suite Color', valign: Gtk.Align.CENTER, css_classes: ['pill'] });
+    let reset_id = 0;
     button.connect('clicked', () => {
         const count = sync_color_across_suite(settings.border_color_rgba());
         button.set_label(`Synced (${count})`);
+        if (reset_id !== 0) { GLib.Source.remove(reset_id); reset_id = 0; }
+        reset_id = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 3, () => {
+            reset_id = 0;
+            button.set_label('Sync Suite Color');
+            return GLib.SOURCE_REMOVE;
+        });
+    });
+    row.connect('destroy', () => {
+        if (reset_id !== 0) { GLib.Source.remove(reset_id); reset_id = 0; }
     });
     row.add_suffix(button);
     row.activatable_widget = button;
@@ -119,7 +131,7 @@ function sync_appearance_state(settings, widgets) {
     if (next_rgba.parse(next_color) && !color_button.get_rgba().equal(next_rgba)) color_button.set_rgba(next_rgba);
     const next_idx = match_border_preset(next_color);
     const target_idx = next_idx >= 0 ? next_idx : BORDER_PRESETS.length;
-    if (preset_combo.get_active() !== target_idx) preset_combo.set_active(target_idx);
+    if (preset_combo.selected !== target_idx) preset_combo.selected = target_idx;
 }
 
 export function build_appearance_page(ext_settings, settings, signals) {

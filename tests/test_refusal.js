@@ -96,6 +96,7 @@ function verify_boundaries_and_invariants() {
     }
     const check_files = [
         'shell/extension.js', 'shell/prefs.js', 'shell/ui/settings/prefs_pages.js', 'shell/desktop/desktop_manager.js',
+        'shell/desktop/desktop_dnd.js', 'shell/desktop/file_actions.js',
         'shell/desktop/file_scanner.js', 'shell/desktop/icon_tile.js', 'shell/desktop/context_menu.js',
         'shell/ui/settings/appearance_page.js', 'shell/ui/settings/about_page.js',
         'metadata.json', 'shell/schemas/org.gnome.shell.extensions.seabed.gschema.xml',
@@ -109,7 +110,7 @@ function verify_boundaries_and_invariants() {
         'https://ubermetroid.github.io/tuition-not-coffee',
         'Derived from Desktop Icons NG', '_backgroundGroup', '[seabed] rescan-debounce',
         '"51"', '"settings-schema": "org.gnome.shell.extensions.seabed"',
-        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.9.2',
+        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.9.3',
         '"name": "Studio 2201: Seabed (Desktop Icons)"', 'Sync Color Across Suite', 'sync_color_across_suite',
         'this.unload_theme()', 'load_stylesheet(file)', 'Support &amp; Community',
         'Clutter.ClickGesture', 'should-handle-sequence', 'may-recognize', 'Clutter.EventPhase',

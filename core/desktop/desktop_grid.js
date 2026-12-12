@@ -106,11 +106,22 @@ export function snap_pixel_to_slot(px, py, workarea, cell_width, cell_height, st
     return slot_to_pixel(col, row, m);
 }
 
+export function is_desktop_trust_satisfied(trusted_attr, unix_mode) {
+    return trusted_attr === 'true' || ((Number(unix_mode) & 0o111) !== 0);
+}
+
+export function is_home_desktop_dir(desk_path, home_path) {
+    if (typeof desk_path !== 'string' || typeof home_path !== 'string') return false;
+    const d = desk_path.replace(/\/+$/, ''), h = home_path.replace(/\/+$/, '');
+    return d.length > 0 && d === h;
+}
+
 export function compute_grid_positions(
     count_or_entries, workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8, custom_slots = null,
 ) {
     const is_arr = Array.isArray(count_or_entries);
-    const total = Math.max(0, Math.min(256, Math.floor(is_arr ? count_or_entries.length : (Number(count_or_entries) || 0))));
+    const raw_len = is_arr ? count_or_entries.length : (Number(count_or_entries) || 0);
+    const total = Math.max(0, Math.min(320, Math.floor(raw_len)));
     if (total === 0) return [];
 
     const m = compute_grid_metrics(workarea, cell_width, cell_height, start_corner, gap);
@@ -193,9 +204,9 @@ export function compute_dropped_file_slots(drop, layout) {
         }
     }
     const out = [], max_slots = m.max_cols * m.max_rows;
-    const cursor = Math.max(0,
-        Math.min(m.max_cols - 1,
-            Math.floor(start_col))) * m.max_rows + Math.max(0, Math.min(m.max_rows - 1, Math.floor(start_row)));
+    const sc = Math.max(0, Math.min(m.max_cols - 1, Math.floor(Number.isFinite(start_col) ? start_col : 0)));
+    const sr = Math.max(0, Math.min(m.max_rows - 1, Math.floor(Number.isFinite(start_row) ? start_row : 0)));
+    const cursor = sc * m.max_rows + sr;
     for (let step = 0; step < max_slots && out.length < n; step += 1) {
         const idx = (cursor + step) % max_slots,
             pos = slot_to_pixel(Math.floor(idx / m.max_rows), idx % m.max_rows, m), key = `${pos.col},${pos.row}`;
@@ -203,7 +214,7 @@ export function compute_dropped_file_slots(drop, layout) {
     }
     while (out.length < n) {
         const i = out.length,
-            pos = slot_to_pixel(start_col + Math.floor((start_row + i) / m.max_rows), (start_row + i) % m.max_rows, m);
+            pos = slot_to_pixel(sc + Math.floor((sr + i) / m.max_rows), (sr + i) % m.max_rows, m);
         out.push({ col: pos.col, row: pos.row, x: pos.x, y: pos.y });
     }
     return out;

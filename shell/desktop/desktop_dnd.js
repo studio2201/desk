@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Compositor desktop canvas manager attached to Main.layoutManager._backgroundGroup.
+import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
@@ -39,7 +40,7 @@ export function _setup_drag_monitor(tiler, ) {
         },
         dragDrop: (ev) => {
             tiler._clear_drop_previews();
-            const actor = ev?.dropActor, tile = tiler.dragged_tile, entry = tiler.dragged_entry;
+            const tile = tiler.dragged_tile, entry = tiler.dragged_entry;
             if (!entry || entry.is_special || !ev?.clutterEvent) return DND.DragDropResult.CONTINUE;
             const [dx, dy] = ev.clutterEvent.get_coords(), fm_uri = find_open_file_manager_target_at(dx, dy, tiler.fm_cache);
             if (!fm_uri) return DND.DragDropResult.CONTINUE;
@@ -47,7 +48,6 @@ export function _setup_drag_monitor(tiler, ) {
             if (!move_uri_to_target(entry.uri,
                 fm_uri, () => tiler.scanner?.schedule_rescan(60))) return DND.DragDropResult.CONTINUE;
             tile?.finish_external_drop(ev.clutterEvent.get_time?.() ?? 0);
-            if (actor && actor.get_parent?.() === Main.uiGroup) actor.destroy();
             return DND.DragDropResult.SUCCESS;
         },
     };
@@ -57,19 +57,29 @@ export function _setup_drag_monitor(tiler, ) {
 export function _prefetch_ext_dnd(tiler, ) {
     if (tiler.ext_dnd_uris || tiler.ext_dnd_reading) return;
     tiler.ext_dnd_reading = true;
+    tiler.ext_dnd_cancellable?.cancel();
+    const cancel = new Gio.Cancellable();
+    tiler.ext_dnd_cancellable = cancel;
     read_external_dnd_uris(tiler.ext_dnd_source,
-        (uris) => { tiler.ext_dnd_reading = false; if (uris.length > 0) tiler.ext_dnd_uris = uris; });
+        (uris) => { tiler.ext_dnd_reading = false; if (uris.length > 0) tiler.ext_dnd_uris = uris; }, cancel);
 }
 
 export function _complete_external_drop(tiler, ) {
+    const confirmed = tiler.ext_drop_confirmed, is_copy = tiler.ext_drop_is_copy;
     const target = tiler.ext_hover_target, src = tiler.ext_dnd_source, cached = tiler.ext_dnd_uris;
-    tiler.ext_hover_target = tiler.ext_dnd_uris = tiler.ext_dnd_reading = null; tiler._clear_drop_previews();
-    if (!target) return;
+    tiler.ext_dnd_cancellable?.cancel();
+    tiler.ext_dnd_cancellable = tiler.ext_hover_target = tiler.ext_dnd_uris = tiler.ext_dnd_reading = null;
+    tiler.ext_drop_confirmed = tiler.ext_drop_is_copy = false;
+    tiler._clear_drop_previews();
+    if (!confirmed || !target) return;
     const apply_uris = (uris) => {
         if (!Array.isArray(uris) || uris.length === 0) return;
-        if (target.kind === 'tile') { move_uris_to_target(uris, target.uri, () => tiler.scanner?.schedule_rescan(60)); return; }
+        if (target.kind === 'tile') {
+            move_uris_to_target(uris, target.uri, () => tiler.scanner?.schedule_rescan(60), is_copy);
+            return;
+        }
         const desk_dir = Gio.File.new_for_path(resolve_desktop_dir_path()),
-            moved = move_uris_to_target(uris, desk_dir.get_uri(), () => tiler.scanner?.schedule_rescan(60));
+            moved = move_uris_to_target(uris, desk_dir.get_uri(), () => tiler.scanner?.schedule_rescan(60), is_copy);
         if (moved.length === 0) return;
         const dims = compute_cell_dimensions(tiler.settings.icon_size()), map = tiler.settings.icon_positions();
         const sorted = sort_desktop_entries(tiler.entries,
@@ -95,5 +105,47 @@ export function _complete_external_drop(tiler, ) {
     };
     if (cached && cached.length > 0) apply_uris(cached);
     else read_external_dnd_uris(src, apply_uris);
+}
+
+export function _attach_canvas_gestures(tiler, canvas, actor) {
+    if (typeof Clutter.ClickGesture === 'function') {
+        const add_bg = (name, btn, on_rec) => {
+            const g = new Clutter.ClickGesture({ required_button: btn, recognize_on_press: true });
+            g.connect('should-handle-sequence',
+                (_g, ev) => (global.stage?.get_event_actor?.(ev) || ev?.get_source?.()) === actor);
+            g.connect('may-recognize', () => {
+                const { x, y } = g.get_coords_abs();
+                return global.stage?.get_actor_at_pos?.(Clutter.PickMode.REACTIVE, x, y) === actor;
+            });
+            g.connect('recognize', () => on_rec(g));
+            if (typeof actor.add_action_full === 'function' && Clutter.EventPhase?.TARGET !== undefined) {
+                actor.add_action_full(name, Clutter.EventPhase.TARGET, g);
+            } else {
+                actor.add_action(g);
+            }
+        };
+        add_bg('seabed-bg-context', Clutter.BUTTON_SECONDARY, (g) => {
+            tiler._select_tile(null);
+            const { x, y } = g.get_coords_abs();
+            tiler.context_menu?.open_for_background(x, y);
+        });
+        add_bg('seabed-bg-select', Clutter.BUTTON_PRIMARY, () => {
+            tiler._select_tile(null);
+            tiler.context_menu?.close();
+        });
+        return;
+    }
+    canvas.press_sig = actor.connect('button-press-event', (_actor, event) => {
+        if (event.get_source() !== actor) return Clutter.EVENT_PROPAGATE;
+        const btn = event.get_button();
+        if (btn === 1) { tiler._select_tile(null); tiler.context_menu?.close(); return Clutter.EVENT_PROPAGATE; }
+        if (btn === 3) {
+            const [sx, sy] = event.get_coords();
+            tiler._select_tile(null);
+            tiler.context_menu?.open_for_background(sx, sy);
+            return Clutter.EVENT_STOP;
+        }
+        return Clutter.EVENT_PROPAGATE;
+    });
 }
 
