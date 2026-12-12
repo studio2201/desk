@@ -164,3 +164,40 @@ export function compute_dropped_file_slots(drop, layout) {
     }
     return out;
 }
+
+export function resolve_tile_slot_drop(req, layout) {
+    const { src_id, target_col, target_row, sorted = [], coords = [], custom_slots = {} } = req;
+    const map = { ...(custom_slots && typeof custom_slots === 'object' ? custom_slots : {}) };
+    if (!src_id) return map;
+    const m = compute_grid_metrics(
+        layout.workarea, layout.cell_width, layout.cell_height, layout.start_corner ?? 'top-left', layout.gap ?? 8,
+    );
+    const target = slot_to_pixel(target_col, target_row, m);
+    const src_idx = sorted.findIndex((e) => e?.id === src_id);
+    const occ_idx = coords.findIndex((p, i) => p && p.col === target.col && p.row === target.row && sorted[i]?.id !== src_id);
+    if (occ_idx >= 0) {
+        const occ_id = sorted[occ_idx].id;
+        const prev = src_idx >= 0 ? coords[src_idx] : map[src_id];
+        if (prev && (prev.col !== target.col || prev.row !== target.row)) {
+            map[occ_id] = { col: prev.col, row: prev.row };
+        } else {
+            const free = compute_dropped_file_slots(
+                { count: 1, start_col: target.col, start_row: target.row, custom_slots: map, entries: sorted },
+                layout,
+            );
+            if (free[0]) map[occ_id] = { col: free[0].col, row: free[0].row };
+        }
+    }
+    for (const [k, v] of Object.entries(map)) {
+        if (k !== src_id && v && v.col === target.col && v.row === target.row) {
+            const free = compute_dropped_file_slots(
+                { count: 1, start_col: target.col, start_row: target.row, custom_slots: map, entries: sorted },
+                layout,
+            );
+            if (free[0]) map[k] = { col: free[0].col, row: free[0].row };
+            else delete map[k];
+        }
+    }
+    map[src_id] = { col: target.col, row: target.row };
+    return map;
+}

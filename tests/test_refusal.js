@@ -122,13 +122,14 @@ function verify_boundaries_and_invariants() {
         'https://ubermetroid.github.io/tuition-not-coffee',
         'Derived from Desktop Icons NG', '_backgroundGroup', '[seabed] rescan-debounce',
         '"51"', '"settings-schema": "org.gnome.shell.extensions.seabed"',
-        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.9.4',
+        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.9.5',
         '"name": "Studio 2201: Seabed (Desktop Icons)"', 'Sync Color Across Suite', 'sync_color_across_suite',
         'this.unload_theme()', 'load_stylesheet(file)', 'Support &amp; Community',
         'Clutter.ClickGesture', 'should-handle-sequence', 'may-recognize', 'Clutter.EventPhase',
         'Open in Terminal', 'DND.makeDraggable', 'name="icon-positions"',
         'thumbnail::path', 'load_square_image_gicon', '"seabed@studio2201.github.io"', 'refresh_file_manager_cache',
-        'tile.update(entry, pos', 'Promise.all([', 'NETWORK_SCHEMES', '_dragInProgress',
+        'tile.update(entry, pos', 'Promise.all([', 'NETWORK_SCHEMES', '_grab', '_animationInProgress',
+        'NO_AUTO_START', 'clear_thumb_cache', 'is_dbus_unavailable_error', 'resolve_tile_slot_drop',
         'seabed-drop-preview', 'Main.xdndHandler', 'SELECTION_DND', 'read_external_dnd_uris', 'set_drop_hover',
     ];
     for (const req of reqs) assert(combined.includes(req), `Missing invariant: ${req}`);

@@ -32,6 +32,15 @@ export function build_label_inline_style(dark_text) {
     return 'color: #f6f8fa; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92); font-weight: 600;';
 }
 
+export function compute_tile_label_max_height(dims, border_width = 2, line_height = 18) {
+    const bw = Math.max(0, Math.min(8, Math.round(Number(border_width) || 0)));
+    const pad_v = Math.max(2, 6 - Math.max(0, bw - 2));
+    const lh = Math.max(12, Math.round(Number(line_height) || 18));
+    const chrome = bw * 2 + pad_v * 2 + 4 + (Number(dims?.icon_px) || 48);
+    const avail = Math.max(lh, (Number(dims?.height) || 108) - chrome);
+    return Math.max(lh, Math.floor(avail / lh) * lh);
+}
+
 export function build_tile_inline_style(opts) {
     const {
         width = 112,
@@ -43,8 +52,9 @@ export function build_tile_inline_style(opts) {
         border_color = 'rgb(255,0,0)',
     } = opts || {};
 
-    const w = Math.max(72, Math.min(200, Math.round(Number(width) || 112))) - 12;
     const bw = Math.max(0, Math.min(8, Math.round(Number(border_width) || 0)));
+    const pad_v = Math.max(2, 6 - Math.max(0, bw - 2));
+    const w = Math.max(60, Math.min(200, Math.round(Number(width) || 112)) - 8 - bw * 2);
     const br = Math.max(0, Math.min(24, Math.round(Number(border_radius) || 0)));
     const rgba = parse_rgba(border_color);
     const active = Boolean(selected || hovered);
@@ -62,7 +72,7 @@ export function build_tile_inline_style(opts) {
         bdr = `${bw}px solid rgba(${rgba.red}, ${rgba.green}, ${rgba.blue}, ${alpha})`;
     }
 
-    return `width: ${w}px; border-radius: ${br}px; background-color: ${bg}; border: ${bdr}; padding: 6px 4px;`;
+    return `width: ${w}px; border-radius: ${br}px; background-color: ${bg}; border: ${bdr}; padding: ${pad_v}px 4px;`;
 }
 
 export function build_drop_preview_inline_style(opts) {
@@ -74,13 +84,15 @@ export function build_drop_preview_inline_style(opts) {
         border_color = 'rgb(255,0,0)',
     } = opts || {};
 
-    const w = Math.max(72, Math.min(200, Math.round(Number(width) || 112))) - 12;
-    const h = Math.max(32, Math.min(128, Math.round(Number(icon_px) || 48))) + 23;
     const bw = Math.max(2, Math.min(8, Math.round(Number(border_width) || 2)));
+    const pad_v = Math.max(2, 6 - Math.max(0, bw - 2));
+    const w = Math.max(60, Math.min(200, Math.round(Number(width) || 112)) - 8 - bw * 2);
+    const h = Math.max(32, Math.min(128, Math.round(Number(icon_px) || 48))) + 27 - bw * 2;
     const br = Math.max(0, Math.min(24, Math.round(Number(border_radius) || 12)));
     const rgba = parse_rgba(border_color);
     const bg = `rgba(${rgba.red}, ${rgba.green}, ${rgba.blue}, 0.22)`;
     const bdr = `${bw}px solid rgba(${rgba.red}, ${rgba.green}, ${rgba.blue}, ${Math.max(0.75, rgba.alpha)})`;
-    return `width: ${w}px; height: ${h}px; border-radius: ${br}px; background-color: ${bg}; border: ${bdr}; padding: 6px 4px;`;
+    return `width: ${w}px; height: ${h}px; border-radius: ${br}px; ` +
+        `background-color: ${bg}; border: ${bdr}; padding: ${pad_v}px 4px;`;
 }
 

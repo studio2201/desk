@@ -5,16 +5,18 @@ import Gio from 'gi://Gio';
 import St from 'gi://St';
 import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { compute_grid_positions, snap_pixel_to_slot } from '../../core/desktop/desktop_grid.js';
+import { compute_grid_positions, resolve_tile_slot_drop, snap_pixel_to_slot } from '../../core/desktop/desktop_grid.js';
 import { sort_desktop_entries } from '../../core/desktop/entry_rules.js';
 import { ExtensionSettings } from '../../core/ui/settings/gsettings.js';
 import { compute_cell_dimensions } from '../../core/ui/tile_style.js';
 import { DesktopContextMenu } from './context_menu.js';
 import {
-    clear_canvases, clear_drop_previews, rebuild_canvases, render_canvas_tiles,
+    clear_canvases, clear_drop_previews, hide_slot_previews, rebuild_canvases, render_canvas_tiles,
     show_slot_preview, sync_canvas_tile_positions,
 } from './desktop_canvas.js';
-import { bind_ext_dnd_signals, capture_ext_drop, prefetch_ext_dnd, setup_drag_monitor } from './desktop_dnd.js';
+import {
+    bind_ext_dnd_signals, disconnect_ext_key_sig, prefetch_ext_dnd, setup_drag_monitor,
+} from './desktop_dnd.js';
 import { refresh_file_manager_cache } from './external_dnd.js';
 import { move_uri_to_target } from './files/file_actions.js';
 import { DesktopFileScanner } from './files/file_scanner.js';
@@ -30,8 +32,9 @@ export class DesktopManager {
         Object.assign(this, {
             ext, ext_settings: ext.getSettings(), stylesheet_file: null, selected_id: null,
             dragged_entry: null, dragged_tile: null, ext_dnd_source: null, ext_dnd_uris: null,
-            ext_hover_target: null, drag_monitor: null, ext_dnd_cancellable: null,
-            ext_drop_confirmed: false, ext_drop_is_copy: false, _reloading_theme: false,
+            ext_hover_target: null, drag_monitor: null, ext_dnd_cancellable: null, ext_dnd_pending_drop: null,
+            ext_dnd_cancelled: false, ext_dnd_last_mods: 0, ext_key_sig: 0,
+            _hovered_drop_tile: null, _loading_theme: false,
             canvases: [], entries: [], signals: [], fm_cache: { win_map: {}, locs: [] },
         });
         this.ext_dnd_reading = false;
@@ -54,6 +57,7 @@ export class DesktopManager {
     }
 
     load_theme() {
+        this._loading_theme = true;
         try {
             const file = Gio.File.new_for_path(`${this.ext.path}/ui/stylesheet.css`);
             if (!file.query_exists(null)) return;
@@ -62,18 +66,23 @@ export class DesktopManager {
         } catch (err) {
             this.stylesheet_file = null;
             console.warn(`[seabed] Failed to load stylesheet: ${err.message}`);
+        } finally {
+            this._loading_theme = false;
         }
     }
 
     unload_theme() {
         if (!this.stylesheet_file) return;
-        const theme = St.ThemeContext.get_for_stage(global.stage).get_theme();
+        this._loading_theme = true;
         try {
+            const theme = St.ThemeContext.get_for_stage(global.stage).get_theme();
             theme.unload_stylesheet(this.stylesheet_file);
         } catch (err) {
             console.warn(`[seabed] Failed to unload stylesheet: ${err.message}`);
+        } finally {
+            this.stylesheet_file = null;
+            this._loading_theme = false;
         }
-        this.stylesheet_file = null;
     }
 
     _bind_signals() {
@@ -96,14 +105,9 @@ export class DesktopManager {
             sub(obj, sig, rebuild);
         }
         sub(St.ThemeContext.get_for_stage(global.stage), 'changed', () => {
-            if (this._reloading_theme) return;
-            this._reloading_theme = true;
-            try {
-                this.unload_theme();
-                this.load_theme();
-            } finally {
-                this._reloading_theme = false;
-            }
+            if (this._loading_theme) return;
+            this.unload_theme();
+            this.load_theme();
         });
         bind_ext_dnd_signals(this, sub);
     }
@@ -115,26 +119,40 @@ export class DesktopManager {
         }
     }
 
+    _set_drop_hover_tile(next_tile) {
+        if (this._hovered_drop_tile === next_tile) return;
+        this._hovered_drop_tile?.set_drop_hover(false);
+        this._hovered_drop_tile = next_tile;
+        this._hovered_drop_tile?.set_drop_hover(true);
+    }
+
     _move_tile_to_canvas_point(source_tile, local_wa, tx, ty) {
+        this._set_drop_hover_tile(null);
         clear_drop_previews(this.canvases);
-        if (Main.xdndHandler && source_tile === Main.xdndHandler) {
-            capture_ext_drop(this);
-            return true;
-        }
         if (!source_tile?.entry?.id) return false;
         const dims = compute_cell_dimensions(this.settings.icon_size());
-        const snapped = snap_pixel_to_slot(tx - dims.width / 2, ty - dims.height / 2,
-            local_wa, dims.width, dims.height, this.settings.start_corner(), dims.gap);
-        this.settings.set_icon_slot(source_tile.entry.id, snapped.col, snapped.row);
+        const corner = this.settings.start_corner();
+        const snapped = snap_pixel_to_slot(
+            tx - dims.width / 2, ty - dims.height / 2, local_wa, dims.width, dims.height, corner, dims.gap,
+        );
+        const [sorted, coords] = this._compute_sorted_and_coords(local_wa);
+        const next_map = resolve_tile_slot_drop({
+            src_id: source_tile.entry.id, target_col: snapped.col, target_row: snapped.row,
+            sorted, coords, custom_slots: this.settings.icon_positions(),
+        }, { workarea: local_wa, cell_width: dims.width, cell_height: dims.height, start_corner: corner, gap: dims.gap });
+        this.settings.set_icon_positions(next_map);
         return true;
     }
 
     _rebuild_canvases() {
+        Object.assign(this, { dragged_tile: null, dragged_entry: null, _hovered_drop_tile: null });
         rebuild_canvases(this.canvases, this.settings, {
             on_drag_over: (canvas, ext, tx, ty) => {
+                this._set_drop_hover_tile(null);
                 const snapped = show_slot_preview(this.canvases, this.settings, canvas, tx, ty);
                 if (ext) {
                     prefetch_ext_dnd(this);
+                    this.ext_dnd_last_mods = global.get_pointer?.()[2] ?? 0;
                     this.ext_hover_target = { kind: 'canvas', local_wa: canvas.local_wa, col: snapped.col, row: snapped.row };
                 }
             },
@@ -174,23 +192,25 @@ export class DesktopManager {
                 refresh_file_manager_cache(this.fm_cache);
             },
             on_drag_end: () => {
+                this._set_drop_hover_tile(null);
                 clear_drop_previews(this.canvases);
                 Object.assign(this, { dragged_tile: null, dragged_entry: null });
                 this._sync_tile_positions();
             },
             on_context_menu: (t, sx, sy) => this.context_menu?.open_for_tile(t, sx, sy),
             on_tile_drag_over: (t, ext) => {
-                clear_drop_previews(this.canvases);
-                t.set_drop_hover(true);
+                hide_slot_previews(this.canvases);
+                this._set_drop_hover_tile(t);
                 if (ext) {
                     prefetch_ext_dnd(this);
+                    this.ext_dnd_last_mods = global.get_pointer?.()[2] ?? 0;
                     this.ext_hover_target = { kind: 'tile', uri: t.entry.uri };
                 }
             },
-            on_ext_tile_drop: () => capture_ext_drop(this),
-            on_drop_into_entry: (s, d) => {
+            on_drop_into_entry: (s, d, is_copy = false) => {
+                this._set_drop_hover_tile(null);
                 clear_drop_previews(this.canvases);
-                return move_uri_to_target(s.uri, d.uri, () => this.scanner?.schedule_rescan(60));
+                return move_uri_to_target(s.uri, d.uri, () => this.scanner?.schedule_rescan(60), is_copy);
             },
         };
     }
@@ -206,6 +226,7 @@ export class DesktopManager {
 
     destroy() {
         if (this.drag_monitor && DND?.removeDragMonitor) DND.removeDragMonitor(this.drag_monitor);
+        disconnect_ext_key_sig(this);
         this.ext_dnd_cancellable?.cancel();
         for (const [obj, id] of this.signals) {
             try {
@@ -221,8 +242,9 @@ export class DesktopManager {
         this.unload_theme();
         this.entries.length = 0;
         Object.assign(this, {
-            drag_monitor: null, ext_dnd_cancellable: null, scanner: null, context_menu: null,
-            ext_dnd_source: null, ext_dnd_uris: null, ext_hover_target: null,
+            drag_monitor: null, ext_dnd_cancellable: null, ext_dnd_pending_drop: null, ext_dnd_reading: false,
+            scanner: null, context_menu: null,
+            ext_dnd_source: null, ext_dnd_uris: null, ext_hover_target: null, _hovered_drop_tile: null,
             selected_id: null, dragged_entry: null, dragged_tile: null, ext_settings: null, settings: null,
         });
     }

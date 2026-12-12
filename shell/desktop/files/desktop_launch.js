@@ -4,15 +4,33 @@
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import GioUnix from 'gi://GioUnix';
+import { is_dbus_unavailable_error } from './file_actions.js';
 
 const TERMINAL_DBUS_APPS = Object.freeze({
     'org.gnome.Ptyxis.desktop': ['org.gnome.Ptyxis', '/org/gnome/Ptyxis', 'ptyxis'],
     'org.gnome.Console.desktop': ['org.gnome.Console', '/org/gnome/Console', 'kgx'],
 });
+const TERMINAL_CLI_SPECS = Object.freeze({
+    'org.gnome.Terminal.desktop': ['gnome-terminal', '--working-directory'],
+    'kitty.desktop': ['kitty', '--directory'],
+    'com.mitchellh.ghostty.desktop': ['ghostty', '--working-directory'],
+    'Alacritty.desktop': ['alacritty', '--working-directory'],
+    'foot.desktop': ['foot', '--working-directory'],
+});
 const TERMINAL_DESKTOP_IDS = Object.freeze([
     'org.gnome.Ptyxis.desktop', 'org.gnome.Console.desktop', 'org.gnome.Terminal.desktop',
     'kitty.desktop', 'com.mitchellh.ghostty.desktop', 'Alacritty.desktop', 'foot.desktop',
 ]);
+
+export function build_platform_data(ctx, app, extra = null) {
+    const data = extra ? { ...extra } : {};
+    const token = app && ctx?.get_startup_notify_id ? ctx.get_startup_notify_id(app, []) : '';
+    if (token) {
+        data['activation-token'] = GLib.Variant.new_string(token);
+        data['desktop-startup-id'] = GLib.Variant.new_string(token);
+    }
+    return data;
+}
 
 function make_launch_ctx() {
     try {
@@ -54,6 +72,10 @@ export function launch_desktop_entry(entry) {
         if (!entry.path || !entry.trusted) {
             return;
         }
+        if (entry.link_url) {
+            open_uri_with_ctx(entry.link_url);
+            return;
+        }
         try {
             GioUnix.DesktopAppInfo.new_from_filename(entry.path)?.launch([], make_launch_ctx());
         } catch (err) {
@@ -91,17 +113,25 @@ export function set_desktop_file_trusted(path, on_done) {
 }
 
 export function launch_settings_panel(panel_id) {
-    const args = new GLib.Variant('(sava{sv})', ['launch-panel', [new GLib.Variant('(sav)', [panel_id, []])], {}]);
+    const ctx = make_launch_ctx();
+    let app = null;
+    try {
+        app = GioUnix.DesktopAppInfo.new('org.gnome.Settings.desktop');
+    } catch (_e) {
+        app = null;
+    }
+    const pdata = build_platform_data(ctx, app);
+    const args = new GLib.Variant('(sava{sv})', ['launch-panel', [new GLib.Variant('(sav)', [panel_id, []])], pdata]);
     Gio.DBus.session.call(
         'org.gnome.Settings', '/org/gnome/Settings', 'org.gtk.Actions', 'Activate',
-        args, null, Gio.DBusCallFlags.NONE, 3000, null,
+        args, null, Gio.DBusCallFlags.NONE, 15000, null,
         (conn, res) => {
             try {
                 conn.call_finish(res);
             } catch (err) {
                 console.warn(`[seabed] Settings D-Bus launch failed for ${panel_id}: ${err.message}`);
                 try {
-                    GioUnix.DesktopAppInfo.new('org.gnome.Settings.desktop')?.launch([], make_launch_ctx());
+                    (app || GioUnix.DesktopAppInfo.new('org.gnome.Settings.desktop'))?.launch([], ctx);
                 } catch (fallback_err) {
                     console.warn(`[seabed] Failed to launch GNOME Settings fallback: ${fallback_err.message}`);
                 }
@@ -110,10 +140,49 @@ export function launch_settings_panel(panel_id) {
     );
 }
 
-export function open_dir_in_terminal(dir_path) {
-    if (!dir_path) {
+export function build_terminal_cli_command(bin, flag, dir_path) {
+    return `${GLib.shell_quote(bin)} ${flag}=${GLib.shell_quote(dir_path)}`.replace(/%/g, '%%');
+}
+
+export function launch_terminal_app(id, app, dir_path, on_unavailable) {
+    const ctx = make_launch_ctx();
+    const dbus_spec = TERMINAL_DBUS_APPS[id];
+    if (dbus_spec) {
+        const [bus, obj, bin] = dbus_spec;
+        const pdata = build_platform_data(ctx, app, { cwd: GLib.Variant.new_bytestring(dir_path) });
+        const args = new GLib.Variant('(oaaya{sv})', ['/', [bin, `--working-directory=${dir_path}`], pdata]);
+        Gio.DBus.session.call(
+            bus, obj, 'org.gtk.Application', 'CommandLine', args,
+            null, Gio.DBusCallFlags.NONE, 15000, null,
+            (conn, res) => {
+                try {
+                    conn.call_finish(res);
+                } catch (err) {
+                    console.warn(`[seabed] Terminal D-Bus launch failed for ${id}: ${err.message}`);
+                    if (is_dbus_unavailable_error(err)) on_unavailable?.();
+                }
+            },
+        );
         return;
     }
+    try {
+        const spec = TERMINAL_CLI_SPECS[id];
+        const exe = app.get_executable?.() || '';
+        const is_flatpak = Boolean(exe) && GLib.path_get_basename(exe) === 'flatpak';
+        if (spec && !is_flatpak) {
+            const cmd = build_terminal_cli_command(exe || spec[0], spec[1], dir_path);
+            if (Gio.AppInfo.create_from_commandline(cmd, id, Gio.AppInfoCreateFlags.NONE).launch([], ctx)) return;
+        } else if (app.launch(is_flatpak ? [] : [Gio.File.new_for_path(dir_path)], ctx)) {
+            return;
+        }
+    } catch (err) {
+        console.warn(`[seabed] Terminal launch failed for ${id}: ${err.message}`);
+    }
+    on_unavailable?.();
+}
+
+export function open_dir_in_terminal(dir_path) {
+    if (!dir_path) return;
     const try_next = (idx) => {
         if (idx >= TERMINAL_DESKTOP_IDS.length) {
             open_uri_with_ctx(Gio.File.new_for_path(dir_path).get_uri());
@@ -125,41 +194,12 @@ export function open_dir_in_terminal(dir_path) {
             app = GioUnix.DesktopAppInfo.new(id);
         } catch (err) {
             console.warn(`[seabed] Failed to inspect terminal ${id}: ${err.message}`);
-            app = null;
         }
         if (!app) {
             try_next(idx + 1);
             return;
         }
-        const dbus_spec = TERMINAL_DBUS_APPS[id];
-        if (dbus_spec) {
-            const [bus, obj, bin] = dbus_spec;
-            const args = new GLib.Variant('(oaaya{sv})', [
-                '/', [bin, `--working-directory=${dir_path}`],
-                { cwd: GLib.Variant.new_bytestring(dir_path) },
-            ]);
-            Gio.DBus.session.call(
-                bus, obj, 'org.gtk.Application', 'CommandLine', args,
-                null, Gio.DBusCallFlags.NONE, 3000, null,
-                (conn, res) => {
-                    try {
-                        conn.call_finish(res);
-                    } catch (err) {
-                        console.warn(`[seabed] Terminal D-Bus launch failed for ${id}: ${err.message}`);
-                        try_next(idx + 1);
-                    }
-                },
-            );
-            return;
-        }
-        try {
-            if (app.launch([Gio.File.new_for_path(dir_path)], make_launch_ctx())) {
-                return;
-            }
-        } catch (err) {
-            console.warn(`[seabed] Terminal launch failed for ${id}: ${err.message}`);
-        }
-        try_next(idx + 1);
+        launch_terminal_app(id, app, dir_path, () => try_next(idx + 1));
     };
     try_next(0);
 }

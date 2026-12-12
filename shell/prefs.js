@@ -167,14 +167,17 @@ export default class SeabedPreferences extends ExtensionPreferences {
         const ext_settings = this.getSettings();
         const settings = new ExtensionSettings(ext_settings);
         const signals = [];
+        const cleanups = [];
         window.set_default_size(760, 680);
         window.add(build_desktop_page(ext_settings, settings, signals));
         window.add(build_grid_page(ext_settings, settings, signals));
-        window.add(build_appearance_page(ext_settings, settings, signals));
+        window.add(build_appearance_page(ext_settings, settings, signals, cleanups));
         window.add(build_about_page(this.metadata?.['version-name']));
         const cleanup = () => {
             for (const [obj, sig] of signals) obj.disconnect(sig);
             signals.length = 0;
+            for (const fn of cleanups) fn();
+            cleanups.length = 0;
         };
         window.connect('close-request', () => {
             cleanup();

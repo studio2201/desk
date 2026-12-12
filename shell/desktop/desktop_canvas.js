@@ -36,12 +36,15 @@ export function clear_canvases(canvases) {
         }
         c.tiles.clear();
         c.actor._delegate = null;
-        if (c.press_sig) {
-            c.actor.disconnect(c.press_sig);
-        }
         c.actor.destroy();
     }
     canvases.length = 0;
+}
+
+export function hide_slot_previews(canvases) {
+    for (const c of canvases) {
+        c.preview.hide();
+    }
 }
 
 export function clear_drop_previews(canvases) {
@@ -54,7 +57,9 @@ export function clear_drop_previews(canvases) {
 }
 
 export function show_slot_preview(canvases, settings, canvas, tx, ty) {
-    clear_drop_previews(canvases);
+    for (const c of canvases) {
+        if (c !== canvas) c.preview.hide();
+    }
     const dims = compute_cell_dimensions(settings.icon_size());
     const snapped = snap_pixel_to_slot(
         tx - dims.width / 2,
@@ -77,48 +82,24 @@ export function show_slot_preview(canvases, settings, canvas, tx, ty) {
     return snapped;
 }
 
-function attach_canvas_gestures(canvas, actor, handlers) {
-    if (typeof Clutter.ClickGesture === 'function') {
-        const add_bg = (name, btn, on_rec) => {
-            const g = new Clutter.ClickGesture({ required_button: btn, recognize_on_press: true });
-            g.connect('should-handle-sequence',
-                (_g, ev) => (global.stage?.get_event_actor?.(ev) || ev?.get_source?.()) === actor);
-            g.connect('may-recognize', () => {
-                const { x, y } = g.get_coords_abs();
-                return global.stage?.get_actor_at_pos?.(Clutter.PickMode.REACTIVE, x, y) === actor;
-            });
-            g.connect('recognize', () => on_rec(g));
-            if (typeof actor.add_action_full === 'function' && Clutter.EventPhase?.TARGET !== undefined) {
-                actor.add_action_full(name, Clutter.EventPhase.TARGET, g);
-            } else {
-                actor.add_action(g);
-            }
-        };
-        add_bg('seabed-bg-context', Clutter.BUTTON_SECONDARY, (g) => {
-            handlers.on_clear_selection();
+function attach_canvas_gestures(actor, handlers) {
+    const add_bg = (name, btn, on_rec) => {
+        const g = new Clutter.ClickGesture({ required_button: btn, recognize_on_press: true });
+        g.connect('should-handle-sequence',
+            (_g, ev) => (global.stage?.get_event_actor?.(ev) || ev?.get_source?.()) === actor);
+        g.connect('may-recognize', () => {
             const { x, y } = g.get_coords_abs();
-            handlers.on_bg_context_menu(x, y);
+            return global.stage?.get_actor_at_pos?.(Clutter.PickMode.REACTIVE, x, y) === actor;
         });
-        add_bg('seabed-bg-select', Clutter.BUTTON_PRIMARY, () => handlers.on_bg_primary_click());
-        return;
-    }
-    canvas.press_sig = actor.connect('button-press-event', (_actor, event) => {
-        if (event.get_source() !== actor) {
-            return Clutter.EVENT_PROPAGATE;
-        }
-        const btn = event.get_button();
-        if (btn === 1) {
-            handlers.on_bg_primary_click();
-            return Clutter.EVENT_PROPAGATE;
-        }
-        if (btn === 3) {
-            const [sx, sy] = event.get_coords();
-            handlers.on_clear_selection();
-            handlers.on_bg_context_menu(sx, sy);
-            return Clutter.EVENT_STOP;
-        }
-        return Clutter.EVENT_PROPAGATE;
+        g.connect('recognize', () => on_rec(g));
+        actor.add_action_full(name, Clutter.EventPhase.TARGET, g);
+    };
+    add_bg('seabed-bg-context', Clutter.BUTTON_SECONDARY, (g) => {
+        handlers.on_clear_selection();
+        const { x, y } = g.get_coords_abs();
+        handlers.on_bg_context_menu(x, y);
     });
+    add_bg('seabed-bg-select', Clutter.BUTTON_PRIMARY, () => handlers.on_bg_primary_click());
 }
 
 export function rebuild_canvases(canvases, settings, handlers) {
@@ -140,7 +121,7 @@ export function rebuild_canvases(canvases, settings, handlers) {
         });
         const preview = new St.Widget({ style_class: 'seabed-drop-preview', reactive: false, visible: false });
         actor.add_child(preview);
-        const canvas = { actor, preview, press_sig: 0, workarea: wa, local_wa, tiles: new Map() };
+        const canvas = { actor, preview, workarea: wa, local_wa, tiles: new Map() };
         actor._delegate = {
             handleDragOver: (source, _actor, tx, ty) => {
                 const ext = Boolean(Main.xdndHandler && source === Main.xdndHandler);
@@ -148,11 +129,17 @@ export function rebuild_canvases(canvases, settings, handlers) {
                     return DND.DragMotionResult.CONTINUE;
                 }
                 handlers.on_drag_over(canvas, ext, tx, ty);
+                if (ext && ((global.get_pointer?.()[2] ?? 0) & Clutter.ModifierType.CONTROL_MASK)) {
+                    return DND.DragMotionResult.COPY_DROP;
+                }
                 return DND.DragMotionResult.MOVE_DROP;
             },
-            acceptDrop: (source, _drag_actor, tx, ty) => handlers.on_accept_drop(source, local_wa, tx, ty),
+            acceptDrop: (source, _drag_actor, tx, ty) => {
+                if (Main.xdndHandler && source === Main.xdndHandler) return false;
+                return handlers.on_accept_drop(source, local_wa, tx, ty);
+            },
         };
-        attach_canvas_gestures(canvas, actor, handlers);
+        attach_canvas_gestures(actor, handlers);
         bg_group.add_child(actor);
         canvases.push(canvas);
     }

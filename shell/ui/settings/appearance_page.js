@@ -81,20 +81,23 @@ function build_preset_row(settings, color_button) {
     return { row, combo };
 }
 
-function build_suite_sync_row(settings) {
+function build_suite_sync_row(settings, cleanups = null) {
     const row = new Adw.ActionRow({
         title: 'Sync Color Across Suite',
         subtitle: 'Apply this accent border color to all installed Studio 2201 extensions (Coral, Kelp, Reef, Seabed, Shoal)',
     });
     const button = new Gtk.Button({ label: 'Sync Suite Color', valign: Gtk.Align.CENTER, css_classes: ['pill'] });
     let reset_id = 0;
-    button.connect('clicked', () => {
-        const count = sync_color_across_suite(settings.border_color_rgba());
-        button.set_label(`Synced (${count})`);
+    const clear_reset = () => {
         if (reset_id !== 0) {
             GLib.Source.remove(reset_id);
             reset_id = 0;
         }
+    };
+    button.connect('clicked', () => {
+        const count = sync_color_across_suite(settings.border_color_rgba());
+        button.set_label(`Synced (${count})`);
+        clear_reset();
         reset_id = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 3, () => {
             reset_id = 0;
             button.set_label('Sync Suite Color');
@@ -102,12 +105,8 @@ function build_suite_sync_row(settings) {
         });
         GLib.Source.set_name_by_id(reset_id, '[seabed] suite-sync-reset');
     });
-    row.connect('destroy', () => {
-        if (reset_id !== 0) {
-            GLib.Source.remove(reset_id);
-            reset_id = 0;
-        }
-    });
+    row.connect('unmap', clear_reset);
+    cleanups?.push(clear_reset);
     row.add_suffix(button);
     row.activatable_widget = button;
     return { row, button };
@@ -141,7 +140,7 @@ function sync_appearance_state(settings, widgets) {
     if (preset_combo.selected !== target_idx) preset_combo.selected = target_idx;
 }
 
-export function build_appearance_page(ext_settings, settings, signals) {
+export function build_appearance_page(ext_settings, settings, signals, cleanups = null) {
     const page = new Adw.PreferencesPage({
         title: 'Appearance & Borders',
         icon_name: 'applications-graphics-symbolic',
@@ -156,7 +155,7 @@ export function build_appearance_page(ext_settings, settings, signals) {
     const show = build_border_switch_row(settings);
     const color = build_border_color_row(settings);
     const preset = build_preset_row(settings, color.button);
-    const suite = build_suite_sync_row(settings);
+    const suite = build_suite_sync_row(settings, cleanups);
     const metrics = build_border_metric_rows(settings);
     for (const r of [show.row, color.row, preset.row, suite.row, ...metrics.rows]) borders.add(r);
     page.add(borders);

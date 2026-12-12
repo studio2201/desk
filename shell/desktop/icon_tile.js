@@ -8,7 +8,7 @@ import St from 'gi://St';
 import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {
-    build_label_inline_style, build_tile_inline_style, compute_cell_dimensions,
+    build_label_inline_style, build_tile_inline_style, compute_cell_dimensions, compute_tile_label_max_height,
 } from '../../core/ui/tile_style.js';
 import { is_drop_target_entry } from './files/desktop_entries.js';
 import { launch_desktop_entry } from './files/desktop_launch.js';
@@ -19,7 +19,7 @@ export class DesktopIconTile {
     constructor(entry, settings, callbacks) {
         Object.assign(this, {
             entry, settings, callbacks, selected: false, hovered: false, drop_hovered: false,
-            _dragging: false, last_click_us: 0, _press_sig: 0, _drag_begin_sig: 0,
+            _dragging: false, last_click_us: 0, _drag_begin_sig: 0,
             _drag_end_sig: 0, _right_gesture: null, _draggable: null,
         });
         this._build_actor(entry);
@@ -34,10 +34,8 @@ export class DesktopIconTile {
             style_class: 'seabed-icon-tile', reactive: true, can_focus: true,
             track_hover: true, button_mask: St.ButtonMask.PRIMARY ?? St.ButtonMask.ONE,
         });
-        const vbox_orient = 'orientation' in St.BoxLayout.prototype
-            ? { orientation: Clutter.Orientation.VERTICAL } : { vertical: true };
         const vbox = new St.BoxLayout({
-            style_class: 'seabed-icon-box', ...vbox_orient,
+            style_class: 'seabed-icon-box', orientation: Clutter.Orientation.VERTICAL,
             x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.START,
         });
         this.icon_stack = new St.Widget({ layout_manager: new Clutter.BinLayout(), x_align: Clutter.ActorAlign.CENTER });
@@ -71,25 +69,15 @@ export class DesktopIconTile {
             this.sync_style();
         });
         this._click_sig = this.actor.connect('clicked', () => this._activate_primary());
-        if (typeof Clutter.ClickGesture === 'function') {
-            this._right_gesture = new Clutter.ClickGesture({
-                required_button: Clutter.BUTTON_SECONDARY, recognize_on_press: true,
-            });
-            this._right_gesture.connect('recognize', () => {
-                this.callbacks?.on_select?.(this);
-                const { x, y } = this._right_gesture.get_coords_abs();
-                this.callbacks?.on_context_menu?.(this, x, y);
-            });
-            this.actor.add_action(this._right_gesture);
-            return;
-        }
-        this._press_sig = this.actor.connect('button-press-event', (_actor, event) => {
-            if (event.get_button() !== 3) return Clutter.EVENT_PROPAGATE;
-            const [sx, sy] = event.get_coords();
-            this.callbacks?.on_select?.(this);
-            this.callbacks?.on_context_menu?.(this, sx, sy);
-            return Clutter.EVENT_STOP;
+        this._right_gesture = new Clutter.ClickGesture({
+            required_button: Clutter.BUTTON_SECONDARY, recognize_on_press: true,
         });
+        this._right_gesture.connect('recognize', () => {
+            this.callbacks?.on_select?.(this);
+            const { x, y } = this._right_gesture.get_coords_abs();
+            this.callbacks?.on_context_menu?.(this, x, y);
+        });
+        this.actor.add_action(this._right_gesture);
     }
 
     _setup_draggable() {
@@ -131,17 +119,17 @@ export class DesktopIconTile {
         }
         if (!is_drop_target_entry(this.entry)) return DND.DragMotionResult.CONTINUE;
         this.callbacks?.on_tile_drag_over?.(this, ext);
-        return DND.DragMotionResult.MOVE_DROP;
+        const mods = global.get_pointer?.()[2] ?? 0;
+        const is_copy = this.entry.kind !== 'trash' && Boolean(mods & Clutter.ModifierType.CONTROL_MASK);
+        return is_copy ? DND.DragMotionResult.COPY_DROP : DND.DragMotionResult.MOVE_DROP;
     }
 
     acceptDrop(source) {
         if (!is_drop_target_entry(this.entry)) return false;
-        if (Main.xdndHandler && source === Main.xdndHandler) {
-            this.callbacks?.on_ext_tile_drop?.(this);
-            return true;
-        }
         if (!source || source === this || !source.entry || source.entry.is_special) return false;
-        return Boolean(this.callbacks?.on_drop_into_entry?.(source.entry, this.entry));
+        const mods = global.get_pointer?.()[2] ?? 0;
+        const is_copy = this.entry.kind !== 'trash' && Boolean(mods & Clutter.ModifierType.CONTROL_MASK);
+        return Boolean(this.callbacks?.on_drop_into_entry?.(source.entry, this.entry, is_copy));
     }
 
     _activate_primary() {
@@ -180,36 +168,46 @@ export class DesktopIconTile {
         this.sync_style();
     }
 
-    set_position(x, y) { if (!this._dragging && !this._draggable?._dragInProgress) this.actor.set_position(x, y); }
+    set_position(x, y) {
+        const d = this._draggable;
+        if (!this._dragging && !d?._grab && !d?._animationInProgress) this.actor.set_position(x, y);
+    }
 
     sync_style() {
         const dims = compute_cell_dimensions(this.settings.icon_size());
         this.icon.set_icon_size(dims.icon_px);
         this.emblem.set_icon_size(Math.max(12, Math.round(dims.icon_px * 0.32)));
         this.emblem.visible = Boolean(this.entry.is_symlink && this.settings.show_link_emblem());
+        const bw = this.drop_hovered ? Math.max(2, this.settings.border_width()) : this.settings.border_width();
         this.actor.set_style(build_tile_inline_style({
             width: dims.width, height: dims.height,
             selected: this.selected || this.drop_hovered, hovered: this.hovered || this.drop_hovered,
             show_border: this.settings.show_selection_border() || this.drop_hovered,
-            border_width: this.drop_hovered ? Math.max(2, this.settings.border_width()) : this.settings.border_width(),
+            border_width: bw,
             border_radius: this.settings.border_radius(), border_color: this.settings.border_color_rgba(),
         }));
-        const label_h = Math.max(24, dims.height - dims.icon_px - 18);
+        const label_h = compute_tile_label_max_height(dims, bw);
         this.label.set_style(`${build_label_inline_style(this.settings.dark_text_in_labels())} max-height: ${label_h}px;`);
     }
 
     destroy() {
         if (this._draggable) {
-            if (this._dragging || this._draggable._dragInProgress) {
-                this._draggable._dragCancellable = false;
+            const d = this._draggable;
+            if (this._dragging || d._grab || d._animationInProgress) {
+                this._dragging = false;
+                d._dragCancellable = false;
+                const drag_actor = d._dragActor;
                 try {
-                    this._draggable._cancelDrag?.(0);
+                    d._finishAnimation?.();
+                    d._dragComplete?.();
+                    if (drag_actor && drag_actor !== this.actor) drag_actor.destroy();
+                    d._updateCursor?.(Clutter.CursorType.DEFAULT);
                 } catch (err) {
                     console.warn(`[seabed] Failed to cancel tile drag on destroy: ${err.message}`);
                 }
             }
-            if (this._drag_begin_sig) this._draggable.disconnect(this._drag_begin_sig);
-            if (this._drag_end_sig) this._draggable.disconnect(this._drag_end_sig);
+            if (this._drag_begin_sig) d.disconnect(this._drag_begin_sig);
+            if (this._drag_end_sig) d.disconnect(this._drag_end_sig);
             Object.assign(this, { _drag_begin_sig: 0, _drag_end_sig: 0, _draggable: null });
         }
         if (this.actor) {
@@ -221,9 +219,9 @@ export class DesktopIconTile {
                     /* actor already disposed */
                 }
             }
-            for (const sig of ['_hover_sig', '_press_sig', '_click_sig']) if (this[sig]) this.actor.disconnect(this[sig]);
+            for (const sig of ['_hover_sig', '_click_sig']) if (this[sig]) this.actor.disconnect(this[sig]);
             this.actor.destroy();
-            Object.assign(this, { _hover_sig: 0, _press_sig: 0, _click_sig: 0, _right_gesture: null, actor: null });
+            Object.assign(this, { _hover_sig: 0, _click_sig: 0, _right_gesture: null, actor: null });
         }
     }
 }

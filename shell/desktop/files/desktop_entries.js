@@ -9,6 +9,10 @@ import { is_desktop_trust_satisfied } from '../../../core/desktop/entry_rules.js
 
 const THUMB_CACHE = new Map();
 
+export function clear_thumb_cache() {
+    THUMB_CACHE.clear();
+}
+
 export const NETWORK_SCHEMES = Object.freeze(new Set([
     'smb', 'cifs', 'sftp', 'ssh', 'ftp', 'ftps', 'nfs', 'dav', 'davs', 'afp',
 ]));
@@ -55,7 +59,7 @@ function load_thumb_async(img_path, cache_key, cancel, on_ready) {
             }
             try {
                 const sq = square_pixbuf(GdkPixbuf.Pixbuf.new_from_stream_finish(pres));
-                if (sq) {
+                if (sq && !cancel?.is_cancelled()) {
                     if (THUMB_CACHE.size >= 128) {
                         THUMB_CACHE.delete(THUMB_CACHE.keys().next().value);
                     }
@@ -63,7 +67,9 @@ function load_thumb_async(img_path, cache_key, cancel, on_ready) {
                     on_ready(sq);
                 }
             } catch (err) {
-                console.warn(`[seabed] Failed to decode thumbnail ${img_path}: ${err.message}`);
+                if (!cancel?.is_cancelled() && !err?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
+                    console.warn(`[seabed] Failed to decode thumbnail ${img_path}: ${err.message}`);
+                }
             }
         });
     });
@@ -157,6 +163,36 @@ function resolve_image_source(thumb, is_dir, mime, path, size) {
     return null;
 }
 
+export function parse_desktop_launcher(entry, path, display_name, fallback_gicon) {
+    try {
+        const app = GioUnix.DesktopAppInfo.new_from_filename(path);
+        if (app) {
+            entry.name = app.get_display_name() || display_name;
+            entry.gicon = app.get_icon() || fallback_gicon;
+            return;
+        }
+        const kf = new GLib.KeyFile();
+        if (!kf.load_from_file(path, GLib.KeyFileFlags.NONE)) return;
+        const grp = GLib.KEY_FILE_DESKTOP_GROUP;
+        if (!kf.has_group(grp)) return;
+        const keys = new Set(kf.get_keys(grp)[0]);
+        const dtype = keys.has('Type') ? kf.get_string(grp, 'Type').trim() : '';
+        const url = keys.has('URL') ? kf.get_string(grp, 'URL').trim() : '';
+        if (dtype === 'Link' && url) {
+            entry.link_url = url;
+            try {
+                entry.name = kf.get_locale_string(grp, 'Name', null) || display_name;
+            } catch (_e) {
+                /* keep display_name when Name key is absent */
+            }
+            const icon_str = keys.has('Icon') ? kf.get_string(grp, 'Icon').trim() : '';
+            if (icon_str) entry.gicon = Gio.Icon.new_for_string(icon_str);
+        }
+    } catch (err) {
+        console.warn(`[seabed] Failed to parse desktop launcher ${path}: ${err.message}`);
+    }
+}
+
 export function build_file_entry(child, info, raw_name, cancel, on_thumb_ready) {
     const path = child.get_path();
     const is_dir = info.get_file_type() === Gio.FileType.DIRECTORY;
@@ -188,15 +224,7 @@ export function build_file_entry(child, info, raw_name, cancel, on_thumb_ready) 
             });
         }
     } else if (is_launcher) {
-        try {
-            const app = GioUnix.DesktopAppInfo.new_from_filename(path);
-            if (app) {
-                entry.name = app.get_display_name() || display_name;
-                entry.gicon = app.get_icon() || gicon;
-            }
-        } catch (err) {
-            console.warn(`[seabed] Failed to parse desktop launcher ${path}: ${err.message}`);
-        }
+        parse_desktop_launcher(entry, path, display_name, gicon);
     }
     return entry;
 }

@@ -5,10 +5,18 @@ import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
+import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { parse_uri_list } from '../../core/desktop/entry_rules.js';
 
 const DND_MIME_TYPES = Object.freeze(['text/uri-list', 'x-special/gnome-icon-list']);
 const DND_DECODER = new TextDecoder('utf-8');
+
+function is_fm_absent(err) {
+    return Boolean(
+        err?.matches?.(Gio.DBusError, Gio.DBusError.SERVICE_UNKNOWN) ||
+        err?.matches?.(Gio.DBusError, Gio.DBusError.NAME_HAS_NO_OWNER),
+    );
+}
 
 export function refresh_file_manager_cache(cache) {
     try {
@@ -16,7 +24,7 @@ export function refresh_file_manager_cache(cache) {
             'org.freedesktop.FileManager1', '/org/freedesktop/FileManager1',
             'org.freedesktop.DBus.Properties', 'GetAll',
             new GLib.Variant('(s)', ['org.freedesktop.FileManager1']),
-            new GLib.VariantType('(a{sv})'), Gio.DBusCallFlags.NONE, 400, null,
+            new GLib.VariantType('(a{sv})'), Gio.DBusCallFlags.NO_AUTO_START, 400, null,
             (conn, res) => {
                 try {
                     const [props] = conn.call_finish(res).deepUnpack();
@@ -25,35 +33,32 @@ export function refresh_file_manager_cache(cache) {
                         : {};
                     cache.locs = props.OpenLocations ? props.OpenLocations.deepUnpack() : [];
                 } catch (err) {
-                    console.warn(`[seabed] FileManager1 GetAll failed: ${err.message}`);
+                    cache.win_map = {};
+                    cache.locs = [];
+                    if (!is_fm_absent(err)) {
+                        console.warn(`[seabed] FileManager1 GetAll failed: ${err.message}`);
+                    }
                 }
             },
         );
     } catch (err) {
+        cache.win_map = {};
+        cache.locs = [];
         console.warn(`[seabed] Failed to query FileManager1 properties: ${err.message}`);
     }
 }
 
 function find_meta_window_at(sx, sy) {
-    let cur = global.stage?.get_actor_at_pos?.(Clutter.PickMode.ALL, sx, sy) || null;
+    if (!global.window_group?.visible || Main.overview?.visible) {
+        return null;
+    }
+    let cur = global.stage?.get_actor_at_pos?.(Clutter.PickMode.REACTIVE, sx, sy) || null;
     while (cur) {
         const win = cur.meta_window || cur.get_meta_window?.() || null;
         if (win) {
-            return win;
+            return cur.visible && !win.minimized && (win.showing_on_its_workspace?.() ?? true) ? win : null;
         }
         cur = cur.get_parent?.() || null;
-    }
-    const ws = global.workspace_manager?.get_active_workspace?.() || null;
-    const actors = global.get_window_actors?.() || [];
-    for (let i = actors.length - 1; i >= 0; i -= 1) {
-        const w = actors[i]?.meta_window || actors[i]?.get_meta_window?.();
-        if (!w || w.minimized || (ws && w.located_on_workspace && !w.located_on_workspace(ws))) {
-            continue;
-        }
-        const r = w.get_frame_rect?.();
-        if (r && sx >= r.x && sx < r.x + r.width && sy >= r.y && sy < r.y + r.height) {
-            return w;
-        }
     }
     return null;
 }

@@ -6,7 +6,7 @@ import Gio from 'gi://Gio';
 import { is_home_desktop_dir } from '../../../core/desktop/entry_rules.js';
 import {
     build_file_entry, build_home_entry, build_trash_entry, build_volume_entry,
-    is_network_mount, resolve_desktop_dir_path,
+    clear_thumb_cache, is_network_mount, resolve_desktop_dir_path,
 } from './desktop_entries.js';
 
 const MAX_DESKTOP_ENTRIES = 256;
@@ -52,7 +52,7 @@ function close_enumerator(esrc) {
 export class DesktopFileScanner {
     constructor(settings, on_entries_changed, on_thumb_ready = null) {
         Object.assign(this, {
-            settings, on_entries_changed, on_thumb_ready, cancellable: null,
+            settings, on_entries_changed, on_thumb_ready, cancellable: null, thumb_cancellable: null,
             desktop_monitor: null, trash_monitor: null, desktop_sig: 0, trash_sig: 0,
             debounce_id: 0, vol_monitor: Gio.VolumeMonitor.get(), vol_sigs: [],
         });
@@ -103,18 +103,24 @@ export class DesktopFileScanner {
             this.cancellable.cancel();
             this.cancellable = null;
         }
+        if (this.thumb_cancellable !== null) {
+            this.thumb_cancellable.cancel();
+            this.thumb_cancellable = null;
+        }
         const cancel = new Gio.Cancellable();
+        const thumb_cancel = new Gio.Cancellable();
         this.cancellable = cancel;
-        this._run_scan(cancel).catch((err) => warn_io(cancel, 'Desktop scan failed', err));
+        this.thumb_cancellable = thumb_cancel;
+        this._run_scan(cancel, thumb_cancel).catch((err) => warn_io(cancel, 'Desktop scan failed', err));
     }
 
-    async _run_scan(cancel) {
+    async _run_scan(cancel, thumb_cancel) {
         const entries = [];
         if (this.settings.show_home()) entries.push(build_home_entry());
         const want_trash = this.settings.show_trash();
         const [has_trash, desk_entries] = await Promise.all([
             want_trash ? this._probe_trash_non_empty(cancel) : Promise.resolve(false),
-            this._enumerate_desktop_dir(cancel),
+            this._enumerate_desktop_dir(cancel, thumb_cancel),
         ]);
         if (cancel.is_cancelled()) return;
         if (want_trash) entries.push(build_trash_entry(has_trash));
@@ -158,7 +164,7 @@ export class DesktopFileScanner {
         });
     }
 
-    _read_desktop_batch(enumerator, desk_file, desk_path, out, cancel, resolve) {
+    _read_desktop_batch(enumerator, desk_file, desk_path, out, cancel, thumb_cancel, resolve) {
         const show_hidden = this.settings.show_hidden_files();
         const step = () => {
             enumerator.next_files_async(32, GLib.PRIORITY_DEFAULT, cancel, (esrc, eres) => {
@@ -172,7 +178,8 @@ export class DesktopFileScanner {
                     if (out.length >= MAX_DESKTOP_ENTRIES) break;
                     const raw_name = info.get_name() || '';
                     if (!show_hidden && (info.get_is_hidden() || raw_name.startsWith('.'))) continue;
-                    out.push(build_file_entry(desk_file.get_child(raw_name), info, raw_name, cancel, this.on_thumb_ready));
+                    const child = desk_file.get_child(raw_name);
+                    out.push(build_file_entry(child, info, raw_name, thumb_cancel, this.on_thumb_ready));
                 }
                 step();
             });
@@ -180,7 +187,7 @@ export class DesktopFileScanner {
         step();
     }
 
-    _enumerate_desktop_dir(cancel) {
+    _enumerate_desktop_dir(cancel, thumb_cancel) {
         const desk_path = resolve_desktop_dir_path();
         if (is_home_desktop_dir(desk_path, GLib.get_home_dir())) return Promise.resolve([]);
         return new Promise((resolve) => {
@@ -194,7 +201,7 @@ export class DesktopFileScanner {
                         resolve([]);
                         return;
                     }
-                    this._read_desktop_batch(enumerator, desk_file, desk_path, [], cancel, resolve);
+                    this._read_desktop_batch(enumerator, desk_file, desk_path, [], cancel, thumb_cancel, resolve);
                 },
             );
         });
@@ -209,6 +216,11 @@ export class DesktopFileScanner {
             this.cancellable.cancel();
             this.cancellable = null;
         }
+        if (this.thumb_cancellable !== null) {
+            this.thumb_cancellable.cancel();
+            this.thumb_cancellable = null;
+        }
+        clear_thumb_cache();
         for (const [m_key, s_key] of [['desktop_monitor', 'desktop_sig'], ['trash_monitor', 'trash_sig']]) {
             const mon = this[m_key];
             if (!mon) continue;
