@@ -23,10 +23,11 @@ const SORT_MENU_OPTIONS = Object.freeze([
 ]);
 
 export class DesktopContextMenu {
-    constructor(ext, settings, on_refresh) {
+    constructor(ext, settings, on_refresh, cancel = null) {
         this.ext = ext;
         this.settings = settings;
         this.on_refresh = on_refresh;
+        this.cancel = cancel;
         this.anchor = new St.Widget({ width: 1, height: 1, opacity: 0, reactive: false });
         Main.uiGroup.add_child(this.anchor);
         this.menu = new PopupMenu.PopupMenu(this.anchor, 0.0, St.Side.TOP);
@@ -37,13 +38,8 @@ export class DesktopContextMenu {
     }
 
     _move_anchor(x, y) {
-        if (!Number.isFinite(x) || !Number.isFinite(y)) {
-            return;
-        }
-        const rx = Math.round(x);
-        const ry = Math.round(y);
-        this.anchor.set_position(rx, ry);
-        Main.layoutManager?.setDummyCursorGeometry?.(rx, ry, 0, 0);
+        if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+        this.anchor.set_position(Math.round(x), Math.round(y));
     }
 
     open_for_tile(tile, x, y) {
@@ -51,7 +47,8 @@ export class DesktopContextMenu {
         this.menu.removeAll();
         this._move_anchor(x, y);
         if (entry.is_desktop_launcher && !entry.trusted && entry.path) {
-            this._add_item('Allow Launching', () => set_desktop_file_trusted(entry.path, () => this.on_refresh?.()));
+            this._add_item('Allow Launching',
+                () => set_desktop_file_trusted(entry.path, () => this.on_refresh?.(), this.cancel));
         } else {
             this._add_item(`Open "${entry.name}"`, () => launch_desktop_entry(entry));
         }
@@ -63,29 +60,32 @@ export class DesktopContextMenu {
         }
         if (!entry.is_special && entry.uri) {
             this._add_item('Move to Trash', () => {
-                Gio.File.new_for_uri(entry.uri).trash_async(GLib.PRIORITY_DEFAULT, null, (f, res) => {
+                Gio.File.new_for_uri(entry.uri).trash_async(GLib.PRIORITY_DEFAULT, this.cancel, (f, res) => {
                     try {
                         f.trash_finish(res);
                     } catch (err) {
+                        if (this.cancel?.is_cancelled()) return;
                         console.warn(`[seabed] Failed to move ${entry.uri} to trash: ${err.message}`);
                     }
-                    this.on_refresh?.();
+                    if (!this.cancel?.is_cancelled()) this.on_refresh?.();
                 });
             });
         }
         if (entry.kind === 'trash') {
-            this._add_item('Empty Trash', () => empty_trash_async(MAX_TRASH_PROBES, () => this.on_refresh?.()));
+            this._add_item('Empty Trash',
+                () => empty_trash_async(MAX_TRASH_PROBES, () => this.on_refresh?.(), this.cancel));
         }
         if (entry.kind === 'volume' && entry.mount) {
             this._add_item('Unmount', () => {
                 try {
-                    entry.mount.unmount_with_operation(Gio.MountUnmountFlags.NONE, null, null, (m, res) => {
+                    entry.mount.unmount_with_operation(Gio.MountUnmountFlags.NONE, null, this.cancel, (m, res) => {
                         try {
                             m.unmount_with_operation_finish(res);
                         } catch (err) {
+                            if (this.cancel?.is_cancelled()) return;
                             console.warn(`[seabed] Failed to unmount ${entry.name}: ${err.message}`);
                         }
-                        this.on_refresh?.();
+                        if (!this.cancel?.is_cancelled()) this.on_refresh?.();
                     });
                 } catch (err) {
                     console.warn(`[seabed] Failed to start unmount for ${entry.name}: ${err.message}`);
@@ -94,7 +94,7 @@ export class DesktopContextMenu {
         }
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._append_common_footer();
-        this.menu.open(true);
+        this.menu.open();
     }
 
     open_for_background(x, y) {
@@ -102,7 +102,8 @@ export class DesktopContextMenu {
         this._move_anchor(x, y);
         const desk_path = resolve_desktop_dir_path();
         const desk_uri = Gio.File.new_for_path(desk_path).get_uri();
-        this._add_item('New Folder on Desktop', () => create_new_folder_async(desk_path, () => this.on_refresh?.()));
+        this._add_item('New Folder on Desktop',
+            () => create_new_folder_async(desk_path, () => this.on_refresh?.(), this.cancel));
         this._add_item('Open in Files', () => open_uri_with_ctx(desk_uri));
         this._add_item('Open in Terminal', () => open_dir_in_terminal(desk_path));
         const sort_sub = new PopupMenu.PopupSubMenuMenuItem('Sort Desktop By');
@@ -112,21 +113,19 @@ export class DesktopContextMenu {
                 this.settings.clear_icon_positions();
                 this.settings.set_arrange_order(code);
             });
-            if (typeof item.setOrnament === 'function') {
-                const mark = code === active_order ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NONE;
-                item.setOrnament(mark);
-            }
+            item.setOrnament(code === active_order ? PopupMenu.Ornament.DOT : PopupMenu.Ornament.NONE);
         }
         this.menu.addMenuItem(sort_sub);
         if (this.settings.show_trash()) {
-            this._add_item('Empty Trash', () => empty_trash_async(MAX_TRASH_PROBES, () => this.on_refresh?.()));
+            this._add_item('Empty Trash',
+                () => empty_trash_async(MAX_TRASH_PROBES, () => this.on_refresh?.(), this.cancel));
         }
         this._add_item('Arrange All Icons to Grid', () => this.settings.clear_icon_positions());
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._add_item('Change Background…', () => launch_settings_panel('background'));
         this._add_item('Display Settings', () => launch_settings_panel('display'));
         this._append_common_footer();
-        this.menu.open(true);
+        this.menu.open();
     }
 
     _append_common_footer() {
@@ -147,18 +146,14 @@ export class DesktopContextMenu {
             callback();
         });
         this.menu.addMenuItem(item);
-        return item;
     }
 
     close() {
-        if (this.menu) {
-            this.menu.close();
-        }
+        this.menu?.close();
     }
 
     destroy() {
         if (this.menu) {
-            this.menu.close();
             this.menu.destroy();
             this.menu = null;
         }
@@ -167,5 +162,9 @@ export class DesktopContextMenu {
             this.anchor.destroy();
             this.anchor = null;
         }
+        this.ext = null;
+        this.settings = null;
+        this.on_refresh = null;
+        this.cancel = null;
     }
 }

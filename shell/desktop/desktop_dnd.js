@@ -2,6 +2,7 @@
 // Native compositor drag-and-drop monitor, external DND prefetch, and drop completion.
 
 import Clutter from 'gi://Clutter';
+import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 import * as DND from 'resource:///org/gnome/shell/ui/dnd.js';
@@ -9,7 +10,7 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { compute_dropped_file_slots } from '../../core/desktop/desktop_grid.js';
 import { sort_desktop_entries } from '../../core/desktop/entry_rules.js';
 import { compute_cell_dimensions } from '../../core/ui/tile_style.js';
-import { clear_drop_previews } from './desktop_canvas.js';
+import { hide_slot_previews } from './desktop_canvas.js';
 import { find_open_file_manager_target_at, read_external_dnd_uris } from './external_dnd.js';
 import { resolve_desktop_dir_path } from './files/desktop_entries.js';
 import { move_uri_to_target, move_uris_to_target } from './files/file_actions.js';
@@ -24,58 +25,60 @@ function is_same_parent_dir(src_uri, target_dir_uri) {
     }
 }
 
-function sync_hover_for_monitor(tiler, target_actor) {
-    for (let cur = target_actor; cur; cur = cur.get_parent?.() || null) {
-        const is_tile = Boolean(cur._delegate?.set_drop_hover);
-        if (is_tile || tiler.canvases.some((c) => c.actor === cur)) {
-            if (tiler._hovered_drop_tile && (!is_tile || tiler._hovered_drop_tile !== cur._delegate)) {
-                tiler._hovered_drop_tile.set_drop_hover(false);
-                tiler._hovered_drop_tile = null;
-            }
-            return;
-        }
+function is_seabed_actor(tiler, actor) {
+    for (let cur = actor; cur; cur = cur.get_parent()) {
+        if (cur._delegate?.set_drop_hover || tiler.canvases.some((c) => c.actor === cur)) return cur;
     }
-    clear_drop_previews(tiler.canvases);
-    tiler._hovered_drop_tile = null;
-    tiler.ext_hover_target = null;
+    return null;
+}
+
+function sync_hover_for_monitor(tiler, target_actor) {
+    const hit = is_seabed_actor(tiler, target_actor);
+    if (hit) {
+        const tile = hit._delegate?.set_drop_hover ? hit._delegate : null;
+        if (tiler._hovered_drop_tile && tiler._hovered_drop_tile !== tile) tiler._set_drop_hover_tile(null);
+        return true;
+    }
+    if (tiler._hovered_drop_tile || tiler.ext_hover_target || tiler.canvases.some((c) => c.preview.visible)) {
+        tiler._set_drop_hover_tile(null);
+        hide_slot_previews(tiler.canvases);
+        tiler.ext_hover_target = null;
+    }
+    return false;
 }
 
 function handle_monitor_motion(tiler, ev) {
-    sync_hover_for_monitor(tiler, ev?.targetActor || null);
+    if (sync_hover_for_monitor(tiler, ev?.targetActor || null)) return DND.DragMotionResult.CONTINUE;
     if (!ev?.source?.entry || ev.source.entry.is_special) return DND.DragMotionResult.CONTINUE;
-    const fm_uri = find_open_file_manager_target_at(ev.x, ev.y, tiler.fm_cache);
+    const fm_uri = find_open_file_manager_target_at(ev.x, ev.y, tiler.fm_cache, ev.targetActor);
     if (!fm_uri) return DND.DragMotionResult.CONTINUE;
-    clear_drop_previews(tiler.canvases);
-    Object.assign(tiler, { _hovered_drop_tile: null, ext_hover_target: null });
-    const is_copy = Boolean((global.get_pointer?.()[2] ?? 0) & Clutter.ModifierType.CONTROL_MASK);
+    tiler._set_drop_hover_tile(null);
+    hide_slot_previews(tiler.canvases);
+    tiler.ext_hover_target = null;
+    const is_copy = Boolean(global.get_pointer()[2] & Clutter.ModifierType.CONTROL_MASK);
     if (!is_copy && is_same_parent_dir(ev.source.entry.uri, fm_uri)) return DND.DragMotionResult.CONTINUE;
     return is_copy ? DND.DragMotionResult.COPY_DROP : DND.DragMotionResult.MOVE_DROP;
 }
 
 function handle_monitor_drop(tiler, ev) {
-    clear_drop_previews(tiler.canvases);
-    tiler._hovered_drop_tile = null;
-    const tile = tiler.dragged_tile;
-    const entry = tiler.dragged_entry;
-    const ok_tile = Boolean(tile &&
-        (ev?.source === tile || ev?.dropActor === tile.actor || tile._draggable?._dragActor === ev?.dropActor));
+    tiler._set_drop_hover_tile(null);
+    hide_slot_previews(tiler.canvases);
+    const [tile, entry] = [tiler.dragged_tile, tiler.dragged_entry];
+    const ok_tile = Boolean(tile && tile._draggable?._dragActor === ev?.dropActor);
     if (!ok_tile || !entry || entry.is_special || !ev?.clutterEvent) return DND.DragDropResult.CONTINUE;
     const [dx, dy] = ev.clutterEvent.get_coords();
-    const fm_uri = find_open_file_manager_target_at(dx, dy, tiler.fm_cache);
+    const fm_uri = find_open_file_manager_target_at(dx, dy, tiler.fm_cache, ev.targetActor);
     if (!fm_uri) return DND.DragDropResult.CONTINUE;
-    const mods = ev.clutterEvent.get_state?.() ?? global.get_pointer?.()[2] ?? 0;
-    const is_copy = Boolean(mods & Clutter.ModifierType.CONTROL_MASK);
+    const is_copy = Boolean(ev.clutterEvent.get_state() & Clutter.ModifierType.CONTROL_MASK);
     if (!is_copy && is_same_parent_dir(entry.uri, fm_uri)) return DND.DragDropResult.CONTINUE;
     Object.assign(tiler, { dragged_entry: null, dragged_tile: null });
-    if (!move_uri_to_target(entry.uri, fm_uri, () => tiler.scanner?.schedule_rescan(60), is_copy)) {
-        return DND.DragDropResult.CONTINUE;
-    }
-    tile.finish_external_drop(ev.clutterEvent.get_time?.() ?? 0);
+    if (!move_uri_to_target(entry.uri, fm_uri, () => tiler.scanner?.schedule_rescan(60),
+        is_copy, tiler.transfer_cancellable)) return DND.DragDropResult.CONTINUE;
+    tile.finish_external_drop(ev.clutterEvent.get_time());
     return DND.DragDropResult.SUCCESS;
 }
 
 export function setup_drag_monitor(tiler) {
-    if (!DND || typeof DND.addDragMonitor !== 'function') return;
     tiler.drag_monitor = {
         dragMotion: (ev) => handle_monitor_motion(tiler, ev),
         dragDrop: (ev) => handle_monitor_drop(tiler, ev),
@@ -100,7 +103,7 @@ export function prefetch_ext_dnd(tiler) {
             apply_external_drop_uris(tiler, pending.target, pending.is_copy, uris);
             return;
         }
-        if (uris.length > 0) tiler.ext_dnd_uris = uris;
+        tiler.ext_dnd_uris = uris;
     }, cancel);
 }
 
@@ -111,12 +114,10 @@ function place_dropped_desktop_uris(tiler, target, desk_dir, moved) {
         tiler.entries, tiler.settings.arrange_order(), tiler.settings.sort_special_folders(),
     );
     const slots = compute_dropped_file_slots(
-        { count: moved.length, start_col: target.col, start_row: target.row, custom_slots: map, entries: sorted },
-        {
+        { count: moved.length, start_col: target.col, start_row: target.row, custom_slots: map, entries: sorted }, {
             workarea: target.local_wa, cell_width: dims.width, cell_height: dims.height,
             start_corner: tiler.settings.start_corner(), gap: dims.gap,
-        },
-    );
+        });
     for (let i = 0; i < moved.length; i += 1) {
         const base = Gio.File.new_for_uri(moved[i]).get_basename();
         const s = slots[i];
@@ -125,53 +126,48 @@ function place_dropped_desktop_uris(tiler, target, desk_dir, moved) {
     tiler.settings.set_icon_positions(map);
 }
 
-function is_seabed_drop_actor(tiler, actor) {
-    let cur = actor;
-    while (cur) {
-        if (tiler.canvases.some((c) => c.actor === cur)) return true;
-        cur = cur.get_parent?.() || null;
+export function apply_pending_drop_placements(tiler, entries) {
+    const pending = tiler.pending_drop_placements.splice(0);
+    if (pending.length === 0) return;
+    const present = new Set();
+    for (const e of entries) {
+        if (!e.is_special && e.path) present.add(GLib.path_get_basename(e.path));
     }
-    return false;
+    for (const { target, desk_dir, pre_existing, queued } of pending) {
+        const confirmed = [];
+        for (const u of queued) {
+            const base = Gio.File.new_for_uri(u).get_basename();
+            if (base && !pre_existing.has(base) && present.has(base)) confirmed.push(u);
+        }
+        if (confirmed.length > 0) place_dropped_desktop_uris(tiler, target, desk_dir, confirmed);
+    }
 }
 
 export function disconnect_ext_key_sig(tiler) {
-    if (tiler.ext_key_sig) {
-        try {
-            global.stage?.disconnect(tiler.ext_key_sig);
-        } catch (_e) {
-            /* stage already disposed */
-        }
-        tiler.ext_key_sig = 0;
+    if (!tiler.ext_key_sig) return;
+    try {
+        global.stage.disconnect(tiler.ext_key_sig);
+    } catch (_e) {
+        /* stage already disposed */
     }
+    tiler.ext_key_sig = 0;
 }
 
 function apply_external_drop_uris(tiler, target, is_copy, uris) {
     if (!tiler.settings || !Array.isArray(uris) || uris.length === 0) return;
     if (target.kind === 'tile') {
-        move_uris_to_target(uris, target.uri, () => tiler.scanner?.schedule_rescan(60), is_copy);
+        move_uris_to_target(uris, target.uri, () => tiler.scanner?.schedule_rescan(60), is_copy, tiler.transfer_cancellable);
         return;
     }
     const desk_dir = Gio.File.new_for_path(resolve_desktop_dir_path());
     const pre_existing = new Set();
-    for (const u of uris) {
-        try {
-            const base = Gio.File.new_for_uri(u).get_basename();
-            if (base && desk_dir.get_child(base).query_exists(null)) pre_existing.add(base);
-        } catch (_e) { /* invalid URI skipped by transfer */ }
-    }
+    for (const e of tiler.entries) if (!e.is_special && e.path) pre_existing.add(GLib.path_get_basename(e.path));
     let queued = [];
     queued = move_uris_to_target(uris, desk_dir.get_uri(), (ok) => {
         if (!tiler.settings) return;
-        if (ok) {
-            const confirmed = [];
-            for (const u of queued) {
-                const base = Gio.File.new_for_uri(u).get_basename();
-                if (base && !pre_existing.has(base) && desk_dir.get_child(base).query_exists(null)) confirmed.push(u);
-            }
-            if (confirmed.length > 0) place_dropped_desktop_uris(tiler, target, desk_dir, confirmed);
-        }
+        if (ok && queued.length > 0) tiler.pending_drop_placements.push({ target, desk_dir, pre_existing, queued });
         tiler.scanner?.schedule_rescan(60);
-    }, is_copy);
+    }, is_copy, tiler.transfer_cancellable);
 }
 
 function cancel_ext_dnd_read(tiler) {
@@ -183,31 +179,30 @@ function cancel_ext_dnd_read(tiler) {
 
 function complete_external_drop(tiler) {
     disconnect_ext_key_sig(tiler);
-    const cancelled = tiler.ext_dnd_cancelled;
-    const target = tiler.ext_hover_target;
-    const src = tiler.ext_dnd_source;
-    const cached = tiler.ext_dnd_uris;
-    const was_reading = Boolean(tiler.ext_dnd_reading);
-    const last_mods = tiler.ext_dnd_last_mods || 0;
+    const [cancelled, target, src, cached] = [
+        tiler.ext_dnd_cancelled, tiler.ext_hover_target, tiler.ext_dnd_source, tiler.ext_dnd_uris,
+    ];
+    const [was_reading, last_mods] = [Boolean(tiler.ext_dnd_reading), tiler.ext_dnd_last_mods || 0];
+    tiler._set_drop_hover_tile(null);
+    hide_slot_previews(tiler.canvases);
     Object.assign(tiler, {
         ext_hover_target: null, ext_dnd_cancelled: false, ext_dnd_last_mods: 0,
-        ext_dnd_uris: null, ext_dnd_pending_drop: null, _hovered_drop_tile: null,
+        ext_dnd_uris: null, ext_dnd_pending_drop: null,
     });
-    clear_drop_previews(tiler.canvases);
-    const [px, py, mods = 0] = global.get_pointer?.() ?? [0, 0, 0];
+    const [px, py, mods] = global.get_pointer();
     const btn_mask = Clutter.ModifierType.BUTTON1_MASK |
         Clutter.ModifierType.BUTTON2_MASK | Clutter.ModifierType.BUTTON3_MASK;
-    const hit = !cancelled && target && !Main.overview?.visible && (mods & btn_mask) === 0
-        ? (global.stage?.get_actor_at_pos?.(Clutter.PickMode.REACTIVE, px, py) || null) : null;
-    if (!is_seabed_drop_actor(tiler, hit)) {
+    const hit = !cancelled && target && !Main.overview.visible && (mods & btn_mask) === 0
+        ? global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, px, py) : null;
+    if (!is_seabed_actor(tiler, hit)) {
         cancel_ext_dnd_read(tiler);
         return;
     }
     const ctrl = Clutter.ModifierType.CONTROL_MASK;
     const is_copy = Boolean((mods & ctrl) || (last_mods & ctrl));
-    if (cached && cached.length > 0) {
+    if (cached) {
         cancel_ext_dnd_read(tiler);
-        apply_external_drop_uris(tiler, target, is_copy, cached);
+        if (cached.length > 0) apply_external_drop_uris(tiler, target, is_copy, cached);
         return;
     }
     if (was_reading && tiler.ext_dnd_cancellable && !tiler.ext_dnd_cancellable.is_cancelled()) {
@@ -224,10 +219,14 @@ function complete_external_drop(tiler) {
 }
 
 export function bind_ext_dnd_signals(tiler, sub) {
-    sub(global.display?.get_selection?.(), 'owner-changed', (_s, t, src) => {
+    sub(global.display.get_selection(), 'owner-changed', (_s, t, src) => {
         if (t !== Meta.SelectionType.SELECTION_DND) return;
         if (!src) {
             tiler.ext_dnd_source = null;
+            if (!tiler.ext_dnd_pending_drop && !tiler.ext_key_sig) {
+                cancel_ext_dnd_read(tiler);
+                tiler.ext_dnd_uris = null;
+            }
             return;
         }
         tiler.ext_dnd_cancellable?.cancel();
@@ -242,15 +241,13 @@ export function bind_ext_dnd_signals(tiler, sub) {
         Object.assign(tiler, {
             ext_hover_target: null, ext_dnd_cancelled: false, ext_dnd_last_mods: 0, ext_dnd_pending_drop: null,
         });
-        tiler.ext_key_sig = global.stage?.connect('captured-event', (_a, ev) => {
+        tiler.ext_key_sig = global.stage.connect('captured-event', (_a, ev) => {
             if (ev.type() === Clutter.EventType.KEY_PRESS && ev.get_key_symbol() === Clutter.KEY_Escape) {
                 tiler.ext_dnd_cancelled = true;
             }
             return Clutter.EVENT_PROPAGATE;
-        }) || 0;
-        if (!tiler.ext_dnd_uris && !tiler.ext_dnd_reading) {
-            prefetch_ext_dnd(tiler);
-        }
+        });
+        if (!tiler.ext_dnd_uris && !tiler.ext_dnd_reading) prefetch_ext_dnd(tiler);
     });
     sub(Main.xdndHandler, 'drag-end', () => complete_external_drop(tiler));
 }

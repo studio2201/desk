@@ -5,6 +5,11 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 
 const DEFAULT_RGBA = Object.freeze({ red: 255, green: 0, blue: 0, alpha: 1.0 });
+const NUM_RX = '[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[-+]?\\d+)?';
+const RGBA_RX = new RegExp(
+    `^rgba?\\(\\s*(${NUM_RX})\\s*,\\s*(${NUM_RX})\\s*,\\s*(${NUM_RX})(?:\\s*,\\s*(${NUM_RX}%?))?\\s*\\)$`,
+    'i',
+);
 
 export const SUITE_COLOR_TARGETS = Object.freeze([
     Object.freeze(['coral@studio2201.github.io', 'org.gnome.shell.extensions.coral', 'border-color-rgba']),
@@ -50,9 +55,7 @@ export function parse_rgba(input) {
         };
     }
 
-    const num = '[-+]?(?:\\d+\\.?\\d*|\\.\\d+)(?:e[-+]?\\d+)?';
-    const match = s.match(new RegExp(`^rgba?\\(\\s*(${num})\\s*,\\s*(${num})\\s*,\\s*(${num})(?:\\s*,\\s*(${num}%?))?\\s*\\)$`,
-        'i'));
+    const match = s.match(RGBA_RX);
     if (match) {
         let alpha = 1.0;
         if (match[4] !== undefined) {

@@ -92,6 +92,13 @@ export function is_home_desktop_dir(desk_path, home_path) {
     return d.length > 0 && d === h;
 }
 
+export const DND_MIME_TYPES = Object.freeze(['text/uri-list', 'x-special/gnome-icon-list']);
+
+export function select_dnd_mime(mimes) {
+    if (!Array.isArray(mimes)) return null;
+    return DND_MIME_TYPES.find((m) => mimes.includes(m)) || null;
+}
+
 export function parse_uri_list(raw_text) {
     if (typeof raw_text !== 'string' || raw_text.length === 0) {
         return [];
@@ -112,4 +119,17 @@ export function parse_uri_list(raw_text) {
         }
     }
     return out;
+}
+
+function resolve_visible_meta_window(actor) {
+    for (let cur = actor; cur; cur = cur.get_parent()) {
+        const win = cur.meta_window;
+        if (win) return cur.visible && !win.minimized && win.showing_on_its_workspace() ? win : null;
+    }
+    return null;
+}
+
+export function resolve_meta_window_target(target_actor, pick_reactive) {
+    return resolve_visible_meta_window(target_actor) ||
+        resolve_visible_meta_window(typeof pick_reactive === 'function' ? pick_reactive() : null);
 }

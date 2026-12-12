@@ -21,6 +21,7 @@ export class DesktopIconTile {
             entry, settings, callbacks, selected: false, hovered: false, drop_hovered: false,
             _dragging: false, last_click_us: 0, _drag_begin_sig: 0,
             _drag_end_sig: 0, _right_gesture: null, _draggable: null,
+            _last_icon_px: 0, _last_actor_css: '', _last_label_key: '', _last_label_css: '',
         });
         this._build_actor(entry);
         this.actor._delegate = this;
@@ -32,7 +33,7 @@ export class DesktopIconTile {
     _build_actor(entry) {
         this.actor = new St.Button({
             style_class: 'seabed-icon-tile', reactive: true, can_focus: true,
-            track_hover: true, button_mask: St.ButtonMask.PRIMARY ?? St.ButtonMask.ONE,
+            track_hover: true, button_mask: St.ButtonMask.PRIMARY,
         });
         const vbox = new St.BoxLayout({
             style_class: 'seabed-icon-box', orientation: Clutter.Orientation.VERTICAL,
@@ -81,7 +82,6 @@ export class DesktopIconTile {
     }
 
     _setup_draggable() {
-        if (!DND || typeof DND.makeDraggable !== 'function') return;
         this._draggable = DND.makeDraggable(this.actor, { restoreOnSuccess: false, dragActorOpacity: 215 });
         this._drag_begin_sig = this._draggable.connect('drag-begin', () => {
             this._dragging = true;
@@ -99,10 +99,10 @@ export class DesktopIconTile {
         const d = this._draggable;
         if (!d) return;
         d._dragCancellable = false;
-        if (d._dragActor && d._dragActor.get_parent?.()) d._dragActor.destroy();
-        d._updateCursor?.(Clutter.CursorType.DEFAULT);
-        d.emit?.('drag-end', time, true);
-        d._dragComplete?.();
+        if (d._dragActor && d._dragActor.get_parent()) d._dragActor.destroy();
+        d._updateCursor(Clutter.CursorType.DEFAULT);
+        d.emit('drag-end', time, true);
+        d._dragComplete();
     }
 
     getDragActor() {
@@ -118,8 +118,8 @@ export class DesktopIconTile {
             return DND.DragMotionResult.CONTINUE;
         }
         if (!is_drop_target_entry(this.entry)) return DND.DragMotionResult.CONTINUE;
-        this.callbacks?.on_tile_drag_over?.(this, ext);
-        const mods = global.get_pointer?.()[2] ?? 0;
+        const mods = global.get_pointer()[2];
+        this.callbacks?.on_tile_drag_over?.(this, ext, mods);
         const is_copy = this.entry.kind !== 'trash' && Boolean(mods & Clutter.ModifierType.CONTROL_MASK);
         return is_copy ? DND.DragMotionResult.COPY_DROP : DND.DragMotionResult.MOVE_DROP;
     }
@@ -127,7 +127,7 @@ export class DesktopIconTile {
     acceptDrop(source) {
         if (!is_drop_target_entry(this.entry)) return false;
         if (!source || source === this || !source.entry || source.entry.is_special) return false;
-        const mods = global.get_pointer?.()[2] ?? 0;
+        const mods = global.get_pointer()[2];
         const is_copy = this.entry.kind !== 'trash' && Boolean(mods & Clutter.ModifierType.CONTROL_MASK);
         return Boolean(this.callbacks?.on_drop_into_entry?.(source.entry, this.entry, is_copy));
     }
@@ -146,7 +146,7 @@ export class DesktopIconTile {
     }
 
     update(entry, pos, selected) {
-        if (!this.entry.gicon?.equal?.(entry.gicon)) this.icon.set_gicon(entry.gicon);
+        if (!this.entry.gicon?.equal(entry.gicon)) this.icon.set_gicon(entry.gicon);
         this.entry = entry;
         this.selected = Boolean(selected);
         if (this.label.text !== entry.name) this.label.text = entry.name;
@@ -175,39 +175,56 @@ export class DesktopIconTile {
 
     sync_style() {
         const dims = compute_cell_dimensions(this.settings.icon_size());
-        this.icon.set_icon_size(dims.icon_px);
-        this.emblem.set_icon_size(Math.max(12, Math.round(dims.icon_px * 0.32)));
-        this.emblem.visible = Boolean(this.entry.is_symlink && this.settings.show_link_emblem());
+        if (this._last_icon_px !== dims.icon_px) {
+            this._last_icon_px = dims.icon_px;
+            this.icon.set_icon_size(dims.icon_px);
+            this.emblem.set_icon_size(Math.max(12, Math.round(dims.icon_px * 0.32)));
+        }
+        const show_emb = Boolean(this.entry.is_symlink && this.settings.show_link_emblem());
+        if (this.emblem.visible !== show_emb) this.emblem.visible = show_emb;
         const bw = this.drop_hovered ? Math.max(2, this.settings.border_width()) : this.settings.border_width();
-        this.actor.set_style(build_tile_inline_style({
-            width: dims.width, height: dims.height,
+        const actor_css = build_tile_inline_style({
+            width: dims.width,
             selected: this.selected || this.drop_hovered, hovered: this.hovered || this.drop_hovered,
             show_border: this.settings.show_selection_border() || this.drop_hovered,
             border_width: bw,
             border_radius: this.settings.border_radius(), border_color: this.settings.border_color_rgba(),
-        }));
-        const label_h = compute_tile_label_max_height(dims, bw);
-        this.label.set_style(`${build_label_inline_style(this.settings.dark_text_in_labels())} max-height: ${label_h}px;`);
+        });
+        if (this._last_actor_css !== actor_css) {
+            this._last_actor_css = actor_css;
+            this.actor.set_style(actor_css);
+        }
+        const dark = this.settings.dark_text_in_labels();
+        const label_key = `${dims.icon_px}:${bw}:${dark}`;
+        if (this._last_label_key !== label_key) {
+            this._last_label_key = label_key;
+            const label_h = compute_tile_label_max_height(dims, bw);
+            const label_css = `${build_label_inline_style(dark)} max-height: ${label_h}px;`;
+            if (this._last_label_css !== label_css) {
+                this._last_label_css = label_css;
+                this.label.set_style(label_css);
+            }
+        }
     }
 
     destroy() {
         if (this._draggable) {
             const d = this._draggable;
+            if (this._drag_begin_sig) d.disconnect(this._drag_begin_sig);
+            if (this._drag_end_sig) d.disconnect(this._drag_end_sig);
             if (this._dragging || d._grab || d._animationInProgress) {
                 this._dragging = false;
                 d._dragCancellable = false;
                 const drag_actor = d._dragActor;
                 try {
-                    d._finishAnimation?.();
-                    d._dragComplete?.();
+                    d._updateCursor(Clutter.CursorType.DEFAULT);
+                    d._animationInProgress = false;
+                    d._dragComplete();
                     if (drag_actor && drag_actor !== this.actor) drag_actor.destroy();
-                    d._updateCursor?.(Clutter.CursorType.DEFAULT);
                 } catch (err) {
                     console.warn(`[seabed] Failed to cancel tile drag on destroy: ${err.message}`);
                 }
             }
-            if (this._drag_begin_sig) d.disconnect(this._drag_begin_sig);
-            if (this._drag_end_sig) d.disconnect(this._drag_end_sig);
             Object.assign(this, { _drag_begin_sig: 0, _drag_end_sig: 0, _draggable: null });
         }
         if (this.actor) {

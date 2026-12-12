@@ -93,19 +93,19 @@ function build_grid_size_group(settings) {
         description: 'Control desktop icon zoom level and which screen corner begins the icon grid',
     });
     const size_labels = ['Tiny (32 px)', 'Small (36 px)', 'Standard (48 px — Default)', 'Large (64 px)'];
-    const [sz_row, sz_combo] = make_combo_row(
+    const sz_combo = make_combo_row(
         'Desktop Icon Size', 'Icon pixel dimensions and proportional grid cell spacing',
         size_labels, Math.max(0, ICON_SIZES.indexOf(settings.icon_size())),
         (idx) => { if (idx >= 0 && idx < ICON_SIZES.length) settings.set_icon_size(ICON_SIZES[idx]); },
     );
     const corner_labels = ['Top Left (Default)', 'Top Right', 'Bottom Left', 'Bottom Right'];
-    const [cr_row, cr_combo] = make_combo_row(
+    const cr_combo = make_combo_row(
         'Grid Starting Corner', 'Screen corner from which Seabed populates desktop icon columns',
         corner_labels, Math.max(0, START_CORNERS.indexOf(settings.start_corner())),
         (idx) => { if (idx >= 0 && idx < START_CORNERS.length) settings.set_start_corner(START_CORNERS[idx]); },
     );
-    grid_group.add(sz_row);
-    grid_group.add(cr_row);
+    grid_group.add(sz_combo);
+    grid_group.add(cr_combo);
     return { group: grid_group, sz_combo, cr_combo };
 }
 
@@ -121,7 +121,7 @@ function build_sort_group(settings) {
         'Kind / File Type',
         'File Size (Largest First)',
     ];
-    const [ord_row, ord_combo] = make_combo_row(
+    const ord_combo = make_combo_row(
         'Arrange Desktop Icons By', 'Right-click the desktop anytime to switch sorting on the fly',
         order_labels, Math.max(0, ARRANGE_ORDERS.indexOf(settings.arrange_order())),
         (idx) => { if (idx >= 0 && idx < ARRANGE_ORDERS.length) settings.set_arrange_order(ARRANGE_ORDERS[idx]); },
@@ -131,7 +131,7 @@ function build_sort_group(settings) {
         'When off, Home, Trash, and Drives stay pinned at the beginning of the grid',
         settings.sort_special_folders(), (v) => settings.set_sort_special_folders(v),
     );
-    sort_group.add(ord_row);
+    sort_group.add(ord_combo);
     sort_group.add(sp_row);
     return { group: sort_group, ord_combo, sp_sw };
 }
@@ -178,6 +178,7 @@ export default class SeabedPreferences extends ExtensionPreferences {
             signals.length = 0;
             for (const fn of cleanups) fn();
             cleanups.length = 0;
+            settings.destroy();
         };
         window.connect('close-request', () => {
             cleanup();

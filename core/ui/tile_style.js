@@ -32,10 +32,10 @@ export function build_label_inline_style(dark_text) {
     return 'color: #f6f8fa; text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92); font-weight: 600;';
 }
 
-export function compute_tile_label_max_height(dims, border_width = 2, line_height = 18) {
+export function compute_tile_label_max_height(dims, border_width = 2) {
     const bw = Math.max(0, Math.min(8, Math.round(Number(border_width) || 0)));
     const pad_v = Math.max(2, 6 - Math.max(0, bw - 2));
-    const lh = Math.max(12, Math.round(Number(line_height) || 18));
+    const lh = 18;
     const chrome = bw * 2 + pad_v * 2 + 4 + (Number(dims?.icon_px) || 48);
     const avail = Math.max(lh, (Number(dims?.height) || 108) - chrome);
     return Math.max(lh, Math.floor(avail / lh) * lh);
@@ -94,5 +94,21 @@ export function build_drop_preview_inline_style(opts) {
     const bdr = `${bw}px solid rgba(${rgba.red}, ${rgba.green}, ${rgba.blue}, ${Math.max(0.75, rgba.alpha)})`;
     return `width: ${w}px; height: ${h}px; border-radius: ${br}px; ` +
         `background-color: ${bg}; border: ${bdr}; padding: ${pad_v}px 4px;`;
+}
+
+export function resolve_cached_drop_preview_css(cache, settings) {
+    const dims = compute_cell_dimensions(settings.icon_size());
+    const bw = settings.border_width();
+    const br = settings.border_radius();
+    const bc = settings.border_color_rgba();
+    const key = `${dims.width}:${dims.icon_px}:${bw}:${br}:${bc}`;
+    if (cache.key !== key) {
+        cache.key = key;
+        cache.css = build_drop_preview_inline_style({
+            width: dims.width, icon_px: dims.icon_px,
+            border_width: bw, border_radius: br, border_color: bc,
+        });
+    }
+    return [dims, cache.css];
 }
 

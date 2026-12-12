@@ -7,23 +7,15 @@ export const ICON_SIZES = Object.freeze(['tiny', 'small', 'standard', 'large']);
 export const START_CORNERS = Object.freeze(['top-left', 'top-right', 'bottom-left', 'bottom-right']);
 export const ARRANGE_ORDERS = Object.freeze(['NAME', 'DESCENDINGNAME', 'MODIFIEDTIME', 'KIND', 'SIZE']);
 
-const BOOL_DEFAULTS = Object.freeze({
-    'sort-special-folders': false,
-    'show-home': true,
-    'show-trash': true,
-    'show-volumes': true,
-    'show-network-volumes': false,
-    'show-hidden-files': false,
-    'show-link-emblem': true,
-    'dark-text-in-labels': false,
-    'single-click-open': false,
-    'multi-monitor': false,
-    'show-selection-border': true,
-});
+const BOOL_KEYS = Object.freeze([
+    'sort-special-folders', 'show-home', 'show-trash', 'show-volumes', 'show-network-volumes',
+    'show-hidden-files', 'show-link-emblem', 'dark-text-in-labels', 'single-click-open',
+    'multi-monitor', 'show-selection-border',
+]);
 
 const UINT_BOUNDS = Object.freeze({
-    'border-width': [0, 8, 2],
-    'border-radius': [0, 24, 12],
+    'border-width': [0, 8],
+    'border-radius': [0, 24],
 });
 
 const ENUM_SPEC = Object.freeze({
@@ -35,73 +27,105 @@ const ENUM_SPEC = Object.freeze({
 export class ExtensionSettings {
     constructor(ext_settings) {
         this.ext = ext_settings;
+        this._cache = new Map();
+        this._pos_cache = null;
+        this._pos_json = null;
+        this._changed_sig = this.ext.connect('changed', (_s, key) => {
+            this._cache.delete(key);
+            if (key === 'icon-positions') {
+                this._pos_cache = null;
+                this._pos_json = null;
+            }
+        });
 
-        for (const [key, def] of Object.entries(BOOL_DEFAULTS)) {
+        for (const key of BOOL_KEYS) {
             const prop = key.replace(/-/g, '_');
-            this[prop] = () => (this.ext.settings_schema?.has_key(key) ? this.ext.get_boolean(key) : def);
+            this[prop] = () => {
+                if (!this._cache.has(key)) this._cache.set(key, this.ext.get_boolean(key));
+                return this._cache.get(key);
+            };
             this[`set_${prop}`] = (v) => {
-                if (this.ext.settings_schema?.has_key(key)) this.ext.set_boolean(key, Boolean(v));
+                const b = Boolean(v);
+                if (this[prop]() !== b) {
+                    this._cache.set(key, b);
+                    this.ext.set_boolean(key, b);
+                }
             };
         }
 
-        for (const [key, [min, max, def]] of Object.entries(UINT_BOUNDS)) {
+        for (const [key, [min, max]] of Object.entries(UINT_BOUNDS)) {
             const prop = key.replace(/-/g, '_');
             this[prop] = () => {
-                if (!this.ext.settings_schema?.has_key(key)) return def;
-                const raw = this.ext.get_uint(key);
-                return Math.max(min, Math.min(max, raw));
+                if (!this._cache.has(key)) {
+                    this._cache.set(key, Math.max(min, Math.min(max, this.ext.get_uint(key))));
+                }
+                return this._cache.get(key);
             };
             this[`set_${prop}`] = (v) => {
-                if (!this.ext.settings_schema?.has_key(key)) return;
                 const clamped = Math.max(min, Math.min(max, Math.round(Number(v) || 0)));
-                this.ext.set_uint(key, clamped);
+                if (this[prop]() !== clamped) {
+                    this._cache.set(key, clamped);
+                    this.ext.set_uint(key, clamped);
+                }
             };
         }
 
         for (const [key, [allowed, def]] of Object.entries(ENUM_SPEC)) {
             const prop = key.replace(/-/g, '_');
             this[prop] = () => {
-                if (!this.ext.settings_schema?.has_key(key)) return def;
-                const raw = this.ext.get_string(key);
-                return allowed.includes(raw) ? raw : def;
+                if (!this._cache.has(key)) {
+                    const raw = this.ext.get_string(key);
+                    this._cache.set(key, allowed.includes(raw) ? raw : def);
+                }
+                return this._cache.get(key);
             };
             this[`set_${prop}`] = (v) => {
-                if (!this.ext.settings_schema?.has_key(key)) return;
                 const valid = allowed.includes(v) ? v : def;
-                if (this.ext.get_string(key) !== valid) this.ext.set_string(key, valid);
+                if (this[prop]() !== valid) {
+                    this._cache.set(key, valid);
+                    this.ext.set_string(key, valid);
+                }
             };
         }
     }
 
     border_color_rgba() {
-        if (!this.ext.settings_schema?.has_key('border-color-rgba')) {
-            return format_rgba(parse_rgba('rgb(255,0,0)'));
+        if (!this._cache.has('border-color-rgba')) {
+            this._cache.set('border-color-rgba', format_rgba(parse_rgba(this.ext.get_string('border-color-rgba'))));
         }
-        return format_rgba(parse_rgba(this.ext.get_string('border-color-rgba')));
+        return this._cache.get('border-color-rgba');
     }
 
     set_border_color_rgba(css_str) {
-        if (this.ext.settings_schema?.has_key('border-color-rgba')) {
-            this.ext.set_string('border-color-rgba', format_rgba(parse_rgba(css_str)));
+        const normalized = format_rgba(parse_rgba(css_str));
+        if (this.border_color_rgba() !== normalized) {
+            this._cache.set('border-color-rgba', normalized);
+            this.ext.set_string('border-color-rgba', normalized);
         }
     }
 
     icon_positions() {
-        if (!this.ext.settings_schema?.has_key('icon-positions')) return {};
-        try {
-            const parsed = JSON.parse(this.ext.get_string('icon-positions') || '{}');
-            return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-        } catch (_e) {
-            return {};
+        if (this._pos_cache === null) {
+            const json = this.ext.get_string('icon-positions') || '{}';
+            this._pos_json = json;
+            try {
+                const parsed = JSON.parse(json);
+                this._pos_cache = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+            } catch (_e) {
+                this._pos_cache = {};
+            }
         }
+        const out = {};
+        for (const [k, v] of Object.entries(this._pos_cache)) {
+            if (v && typeof v.col === 'number' && typeof v.row === 'number') out[k] = { col: v.col, row: v.row };
+        }
+        return out;
     }
 
     set_icon_positions(map) {
-        if (!this.ext.settings_schema?.has_key('icon-positions')) return;
         const clean = {};
         if (map && typeof map === 'object') {
-            const entries = Object.entries(map).slice(-320);
-            for (const [k, v] of entries) {
+            for (const [k, v] of Object.entries(map).slice(-320)) {
                 if (v && typeof v.col === 'number' && typeof v.row === 'number') {
                     clean[k] = {
                         col: Math.max(0, Math.min(128, Math.floor(v.col))),
@@ -111,7 +135,10 @@ export class ExtensionSettings {
             }
         }
         const json = JSON.stringify(clean);
-        if (this.ext.get_string('icon-positions') !== json) {
+        if (this._pos_json === null) this.icon_positions();
+        if (this._pos_json !== json) {
+            this._pos_cache = clean;
+            this._pos_json = json;
             this.ext.set_string('icon-positions', json);
         }
     }
@@ -119,8 +146,12 @@ export class ExtensionSettings {
     prune_icon_positions(valid_ids) {
         if (!(valid_ids instanceof Set)) return;
         const current = this.icon_positions();
+        const hide_dotfiles = !this.show_hidden_files();
         let changed = false;
         for (const key of Object.keys(current)) {
+            if (!key.startsWith('file:')) continue;
+            const base = key.replace(/\/+$/, '').split('/').pop() || '';
+            if (hide_dotfiles && base.startsWith('.')) continue;
             if (!valid_ids.has(key)) {
                 delete current[key];
                 changed = true;
@@ -129,19 +160,12 @@ export class ExtensionSettings {
         if (changed) this.set_icon_positions(current);
     }
 
-    set_icon_slot(id, col, row) {
-        if (!id) return;
-        const map = this.icon_positions();
-        map[id] = { col: Math.max(0, Math.floor(col)), row: Math.max(0, Math.floor(row)) };
-        this.set_icon_positions(map);
-    }
-
     clear_icon_positions() {
         this.set_icon_positions({});
     }
 
     reset_defaults() {
-        this.ext.delay?.();
+        this.ext.delay();
         try {
             this.set_icon_size('standard');
             this.set_start_corner('top-left');
@@ -162,7 +186,17 @@ export class ExtensionSettings {
             this.set_border_color_rgba('rgb(255,0,0)');
             this.clear_icon_positions();
         } finally {
-            this.ext.apply?.();
+            this.ext.apply();
         }
+    }
+
+    destroy() {
+        if (this._changed_sig && this.ext) {
+            this.ext.disconnect(this._changed_sig);
+            this._changed_sig = 0;
+        }
+        this._cache.clear();
+        this._pos_cache = null;
+        this._pos_json = null;
     }
 }

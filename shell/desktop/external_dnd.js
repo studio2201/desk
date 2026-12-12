@@ -6,9 +6,8 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
-import { parse_uri_list } from '../../core/desktop/entry_rules.js';
+import { parse_uri_list, resolve_meta_window_target, select_dnd_mime } from '../../core/desktop/entry_rules.js';
 
-const DND_MIME_TYPES = Object.freeze(['text/uri-list', 'x-special/gnome-icon-list']);
 const DND_DECODER = new TextDecoder('utf-8');
 
 function is_fm_absent(err) {
@@ -29,12 +28,9 @@ export function refresh_file_manager_cache(cache) {
                 try {
                     const [props] = conn.call_finish(res).deepUnpack();
                     cache.win_map = props.OpenWindowsWithLocations
-                        ? props.OpenWindowsWithLocations.deepUnpack()
-                        : {};
-                    cache.locs = props.OpenLocations ? props.OpenLocations.deepUnpack() : [];
+                        ? props.OpenWindowsWithLocations.deepUnpack() : {};
                 } catch (err) {
                     cache.win_map = {};
-                    cache.locs = [];
                     if (!is_fm_absent(err)) {
                         console.warn(`[seabed] FileManager1 GetAll failed: ${err.message}`);
                     }
@@ -43,38 +39,24 @@ export function refresh_file_manager_cache(cache) {
         );
     } catch (err) {
         cache.win_map = {};
-        cache.locs = [];
         console.warn(`[seabed] Failed to query FileManager1 properties: ${err.message}`);
     }
 }
 
-function find_meta_window_at(sx, sy) {
-    if (!global.window_group?.visible || Main.overview?.visible) {
-        return null;
-    }
-    let cur = global.stage?.get_actor_at_pos?.(Clutter.PickMode.REACTIVE, sx, sy) || null;
-    while (cur) {
-        const win = cur.meta_window || cur.get_meta_window?.() || null;
-        if (win) {
-            return cur.visible && !win.minimized && (win.showing_on_its_workspace?.() ?? true) ? win : null;
-        }
-        cur = cur.get_parent?.() || null;
-    }
-    return null;
+function find_meta_window_at(sx, sy, target_actor = null) {
+    if (!global.window_group.visible || Main.overview.visible) return null;
+    return resolve_meta_window_target(
+        target_actor, () => global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, sx, sy));
 }
 
-export function find_open_file_manager_target_at(sx, sy, cache) {
-    if (!Number.isFinite(sx) || !Number.isFinite(sy) || !cache?.win_map) {
+export function find_open_file_manager_target_at(sx, sy, cache, target_actor = null) {
+    if (!Number.isFinite(sx) || !Number.isFinite(sy) || !cache?.win_map || Object.keys(cache.win_map).length === 0) {
         return null;
     }
-    const meta_win = find_meta_window_at(sx, sy);
-    if (!meta_win) {
-        return null;
-    }
-    const obj_path = meta_win.get_gtk_window_object_path?.() || '';
-    if (!obj_path) {
-        return null;
-    }
+    const meta_win = find_meta_window_at(sx, sy, target_actor);
+    if (!meta_win) return null;
+    const obj_path = meta_win.get_gtk_window_object_path() || '';
+    if (!obj_path) return null;
     for (const [key, uris] of Object.entries(cache.win_map)) {
         if ((key === obj_path || key.endsWith(obj_path)) && Array.isArray(uris) && uris.length > 0) {
             return uris[0];
@@ -84,18 +66,11 @@ export function find_open_file_manager_target_at(sx, sy, cache) {
 }
 
 function transfer_selection_dnd(on_uris, finish_bytes, cancel) {
-    if (cancel?.is_cancelled()) {
-        return;
-    }
+    if (cancel?.is_cancelled()) return;
     try {
-        const sel = global.display?.get_selection?.();
+        const sel = global.display.get_selection();
         const dnd_t = Meta.SelectionType.SELECTION_DND;
-        if (!sel || typeof sel.transfer_async !== 'function') {
-            on_uris([]);
-            return;
-        }
-        const mimes = sel.get_mimetypes?.(dnd_t) || [];
-        const mime = DND_MIME_TYPES.find((m) => mimes.includes(m));
+        const mime = select_dnd_mime(sel.get_mimetypes(dnd_t));
         if (!mime) {
             on_uris([]);
             return;
@@ -104,9 +79,7 @@ function transfer_selection_dnd(on_uris, finish_bytes, cancel) {
         sel.transfer_async(dnd_t, mime, -1, out, cancel, (s, res) => {
             try {
                 s.transfer_finish(res);
-                const bytes = out.steal_as_bytes();
-                out.close_async(GLib.PRIORITY_DEFAULT, null, null);
-                finish_bytes(bytes);
+                finish_bytes(out.steal_as_bytes());
             } catch (err) {
                 if (!cancel?.is_cancelled()) {
                     console.warn(`[seabed] DND selection transfer failed: ${err.message}`);
@@ -124,26 +97,21 @@ function transfer_selection_dnd(on_uris, finish_bytes, cancel) {
 
 export function read_external_dnd_uris(src_snapshot, on_uris, cancel = null) {
     const finish_bytes = (bytes) => {
-        if (cancel?.is_cancelled()) {
-            return;
-        }
-        const uris = bytes ? parse_uri_list(DND_DECODER.decode(bytes.toArray())) : [];
-        on_uris(uris);
+        if (cancel?.is_cancelled()) return;
+        on_uris(bytes ? parse_uri_list(DND_DECODER.decode(bytes.toArray())) : []);
     };
     const try_transfer = () => {
-        if (cancel?.is_cancelled()) {
-            return;
-        }
-        transfer_selection_dnd(on_uris, finish_bytes, cancel);
+        if (!cancel?.is_cancelled()) transfer_selection_dnd(on_uris, finish_bytes, cancel);
     };
     try {
-        if (src_snapshot && typeof src_snapshot.read_async === 'function') {
-            const mimes = src_snapshot.get_mimetypes?.() || [];
-            const mime = DND_MIME_TYPES.find((m) => mimes.includes(m)) || DND_MIME_TYPES[0];
+        if (src_snapshot) {
+            const mime = select_dnd_mime(src_snapshot.get_mimetypes());
+            if (!mime) {
+                on_uris([]);
+                return;
+            }
             src_snapshot.read_async(mime, cancel, (s, res) => {
-                if (cancel?.is_cancelled()) {
-                    return;
-                }
+                if (cancel?.is_cancelled()) return;
                 let inp;
                 try {
                     inp = s.read_finish(res);
@@ -173,7 +141,5 @@ export function read_external_dnd_uris(src_snapshot, on_uris, cancel = null) {
     } catch (err) {
         console.warn(`[seabed] DND source snapshot read failed: ${err.message}`);
     }
-    if (!cancel?.is_cancelled()) {
-        try_transfer();
-    }
+    try_transfer();
 }

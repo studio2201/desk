@@ -64,7 +64,7 @@ function build_border_color_row(settings) {
 function build_preset_row(settings, color_button) {
     const preset_labels = [...BORDER_PRESETS.map(([label]) => label), 'Custom Color'];
     const init_idx = match_border_preset(settings.border_color_rgba());
-    const [row, combo] = make_combo_row(
+    const combo = make_combo_row(
         'Quick Color Presets',
         'One-click color presets matching Kelp and Reef accent borders',
         preset_labels,
@@ -78,7 +78,7 @@ function build_preset_row(settings, color_button) {
             }
         },
     );
-    return { row, combo };
+    return { row: combo, combo };
 }
 
 function build_suite_sync_row(settings, cleanups = null) {
@@ -109,7 +109,7 @@ function build_suite_sync_row(settings, cleanups = null) {
     cleanups?.push(clear_reset);
     row.add_suffix(button);
     row.activatable_widget = button;
-    return { row, button };
+    return row;
 }
 
 function build_border_metric_rows(settings) {
@@ -155,9 +155,9 @@ export function build_appearance_page(ext_settings, settings, signals, cleanups 
     const show = build_border_switch_row(settings);
     const color = build_border_color_row(settings);
     const preset = build_preset_row(settings, color.button);
-    const suite = build_suite_sync_row(settings, cleanups);
+    const suite_row = build_suite_sync_row(settings, cleanups);
     const metrics = build_border_metric_rows(settings);
-    for (const r of [show.row, color.row, preset.row, suite.row, ...metrics.rows]) borders.add(r);
+    for (const r of [show.row, color.row, preset.row, suite_row, ...metrics.rows]) borders.add(r);
     page.add(borders);
 
     const widgets = {

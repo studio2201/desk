@@ -33,13 +33,11 @@ export function make_combo_row(title, subtitle, items, active_idx, on_change) {
         selected: safe_idx,
     });
     row.connect('notify::selected', () => on_change(row.selected));
-    return [row, row];
+    return row;
 }
 
 export function bind_settings_keys(ext_settings, keys, sync_fn, signals) {
     for (const k of keys) {
-        if (ext_settings.settings_schema?.has_key(k)) {
-            signals.push([ext_settings, ext_settings.connect(`changed::${k}`, sync_fn)]);
-        }
+        signals.push([ext_settings, ext_settings.connect(`changed::${k}`, sync_fn)]);
     }
 }
