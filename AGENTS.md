@@ -30,28 +30,34 @@ Seabed (`seabed@studio2201.github.io`) is built on four uncompromising engineeri
 ## 3. Process-Boundary & GNOME Shell / EGO Lifecycle Invariants (`tests/test_refusal.js`)
 
 - **ES2022 Strictness**: Zero `var` declarations (`const`/`let` only) and zero loose equality operators (`===`/`!==` only).
-- **Process Boundary Separation**: `shell/prefs.js` runs in the GTK4 `gnome-extensions-app` process. Neither `prefs.js` nor any module in its import chain (`core/desktop/desktop_grid.js`, `core/ui/tile_style.js`, `shell/ui/settings/color.js`, `core/ui/settings/gsettings.js`, `shell/ui/settings/prefs_pages.js`, `shell/ui/settings/prefs_rows.js`, `shell/ui/settings/appearance_page.js`, `shell/ui/settings/about_page.js`) may import compositor-only typelibs (`gi://Meta`, `gi://Clutter`, `gi://St`, `gi://Shell`, `resource:///org/gnome/shell/*`).
+- **Process Boundary Separation**: `shell/prefs.js` runs in the GTK4 `gnome-extensions-app` process. Neither `prefs.js` nor any module in its import chain (`core/desktop/desktop_grid.js`, `core/desktop/entry_rules.js`, `core/ui/tile_style.js`, `shell/ui/settings/color.js`, `core/ui/settings/gsettings.js`, `shell/ui/settings/prefs_pages.js`, `shell/ui/settings/prefs_rows.js`, `shell/ui/settings/appearance_page.js`, `shell/ui/settings/about_page.js`) may import compositor-only typelibs (`gi://Meta`, `gi://Clutter`, `gi://St`, `gi://Shell`, `resource:///org/gnome/shell/*`).
 - **Deterministic EGO Teardown**: `shell/extension.js` performs zero top-level work at import time and deterministically cleans up all `Main.layoutManager._backgroundGroup` actors, `Gio.FileMonitor` instances, `Gio.VolumeMonitor` signal connections, `Gio.Cancellable` handles, named `GLib` timers, popup menus, and loaded stylesheets on `disable()`.
 
 ---
 
 ## 4. Functional Page Map
 
-The repository holds **17 JS pages**: 2 in `tests/`, 3 in `core/`, and 12 in `shell/`.
+The repository holds **23 JS pages**: 2 in `tests/`, 4 in `core/`, and 17 in `shell/`.
 
 ### Verification & Test Suite (`tests/` — 2 pages)
 - [`tests/test_refusal.js`](tests/test_refusal.js): Zero-dependency GJS architectural lint, Page Rule (`16..=256` lines, `<= 8` entries/dir), process-boundary check, and installed-layout resolution (`gjs -m tests/test_refusal.js`).
 - [`tests/test_functional.js`](tests/test_functional.js): Headless behavioural test suite: grid and drop-slot maths, entry sorting, settings defaults, suite colour sync, and GTK4/Libadwaita Preferences inspection (`gjs -m tests/test_functional.js`).
 
-### GNOME Shell Extension (`core/` and `shell/` — 15 JS pages across 2 domain trees)
+### GNOME Shell Extension (`core/` and `shell/` — 21 JS pages across 2 domain trees)
 - **Root Entrypoints**:
   - [`shell/extension.js`](shell/extension.js): `SeabedExtension extends Extension` EGO lifecycle entrypoint.
   - [`shell/prefs.js`](shell/prefs.js): `SeabedPreferences extends ExtensionPreferences` 4-tab GTK4 / Libadwaita preferences UI.
-- **Native Compositor Desktop Engine (`shell/desktop/` — 5 pages, `core/desktop/` — 1 page)**:
-  - [`desktop_manager.js`](shell/desktop/desktop_manager.js): `Main.layoutManager._backgroundGroup` desktop canvas lifecycle, monitor workarea tracking, and stylesheet manager.
-  - [`desktop_dnd.js`](shell/desktop/desktop_dnd.js): Native drag-and-drop monitor, drop-target slot preview, and external file-manager drop handling.
-  - [`desktop_grid.js`](core/desktop/desktop_grid.js): Pure desktop entry sorting (`NAME`, `DESCENDINGNAME`, `MODIFIEDTIME`, `KIND`, `SIZE`) and 4-corner grid slot coordinate math.
-  - [`file_scanner.js`](shell/desktop/file_scanner.js): Async `~/Desktop` enumerator, Home & `trash:///` inspector, `Gio.VolumeMonitor` mount tracker, and debounced `Gio.FileMonitor` watcher.
+- **Native Compositor Desktop Engine (`shell/desktop/` — 6 pages, `shell/desktop/files/` — 4 pages, `core/desktop/` — 2 pages)**:
+  - [`desktop_manager.js`](shell/desktop/desktop_manager.js): `DesktopManager` lifecycle, settings bindings, tile rendering, and stylesheet manager.
+  - [`desktop_canvas.js`](shell/desktop/desktop_canvas.js): Multi-monitor `Main.layoutManager._backgroundGroup` canvas builder, workarea resolver, gestures, and drop-slot previews.
+  - [`desktop_dnd.js`](shell/desktop/desktop_dnd.js): Native drag-and-drop monitor, external DND prefetch, and drop completion.
+  - [`external_dnd.js`](shell/desktop/external_dnd.js): External DND URI reader and open file-manager (`FileManager1`) window target lookup.
+  - [`desktop_grid.js`](core/desktop/desktop_grid.js): Pure 4-corner grid slot coordinate math and drop-placement calculator.
+  - [`entry_rules.js`](core/desktop/entry_rules.js): Pure desktop entry sorting (`NAME`, `DESCENDINGNAME`, `MODIFIEDTIME`, `KIND`, `SIZE`), trust predicates, directory guards, and URI list parsing.
+  - [`file_scanner.js`](shell/desktop/files/file_scanner.js): Async `~/Desktop` enumerator, Home & `trash:///` inspector, `Gio.VolumeMonitor` mount tracker, and debounced `Gio.FileMonitor` watcher.
+  - [`desktop_entries.js`](shell/desktop/files/desktop_entries.js): Desktop entry builders, thumbnail cache, network mount detection, and drop-target predicates.
+  - [`file_actions.js`](shell/desktop/files/file_actions.js): Pure async GIO and `FileOperations2` D-Bus file mutation operations.
+  - [`desktop_launch.js`](shell/desktop/files/desktop_launch.js): GI-only leaf for launching desktop entries, URIs, GNOME Settings panels, and terminal windows.
   - [`icon_tile.js`](shell/desktop/icon_tile.js): `St.Button` desktop icon tile actor with symlink emblem, hover/selection accent border, single/double-click activation, and right-click dispatch.
   - [`context_menu.js`](shell/desktop/context_menu.js): Native GNOME Shell `PopupMenu` for desktop background and icon right-click actions (`Open in Files`, `Open in Terminal`, `Move to Trash`, `Empty Trash`, `Unmount`, `New Folder on Desktop`, `Sort Desktop By`, `Seabed Settings & About…`).
 - **UI, Styling & Settings (`shell/ui/` — 5 JS pages + stylesheet, `core/ui/` — 2 JS pages)**:

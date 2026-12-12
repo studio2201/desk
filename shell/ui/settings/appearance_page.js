@@ -91,15 +91,22 @@ function build_suite_sync_row(settings) {
     button.connect('clicked', () => {
         const count = sync_color_across_suite(settings.border_color_rgba());
         button.set_label(`Synced (${count})`);
-        if (reset_id !== 0) { GLib.Source.remove(reset_id); reset_id = 0; }
+        if (reset_id !== 0) {
+            GLib.Source.remove(reset_id);
+            reset_id = 0;
+        }
         reset_id = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 3, () => {
             reset_id = 0;
             button.set_label('Sync Suite Color');
             return GLib.SOURCE_REMOVE;
         });
+        GLib.Source.set_name_by_id(reset_id, '[seabed] suite-sync-reset');
     });
     row.connect('destroy', () => {
-        if (reset_id !== 0) { GLib.Source.remove(reset_id); reset_id = 0; }
+        if (reset_id !== 0) {
+            GLib.Source.remove(reset_id);
+            reset_id = 0;
+        }
     });
     row.add_suffix(button);
     row.activatable_widget = button;

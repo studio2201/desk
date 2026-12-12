@@ -1,65 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Pure desktop entry sorting and 4-corner grid slot coordinate calculator.
-
-const SPECIAL_RANK = Object.freeze({
-    home: 1,
-    trash: 2,
-    volume: 3,
-});
-
-function compare_names(a, b) {
-    const na = String(a?.name || '').toLowerCase();
-    const nb = String(b?.name || '').toLowerCase();
-    if (na < nb) return -1;
-    if (na > nb) return 1;
-    const raw_a = String(a?.name || '');
-    const raw_b = String(b?.name || '');
-    if (raw_a < raw_b) return -1;
-    if (raw_a > raw_b) return 1;
-    return 0;
-}
-
-function compare_by_order(a, b, arrange_order) {
-    if (arrange_order === 'DESCENDINGNAME') {
-        return -compare_names(a, b);
-    }
-    if (arrange_order === 'MODIFIEDTIME') {
-        const diff = (Number(b?.mtime) || 0) - (Number(a?.mtime) || 0);
-        return diff !== 0 ? diff : compare_names(a, b);
-    }
-    if (arrange_order === 'SIZE') {
-        const diff = (Number(b?.size) || 0) - (Number(a?.size) || 0);
-        return diff !== 0 ? diff : compare_names(a, b);
-    }
-    if (arrange_order === 'KIND') {
-        const ka = String(a?.kind || 'file').toLowerCase();
-        const kb = String(b?.kind || 'file').toLowerCase();
-        if (ka < kb) return -1;
-        if (ka > kb) return 1;
-        return compare_names(a, b);
-    }
-    return compare_names(a, b);
-}
-
-export function sort_desktop_entries(entries, arrange_order = 'NAME', sort_special = false) {
-    if (!Array.isArray(entries)) return [];
-    const copy = entries.slice();
-    copy.sort((a, b) => {
-        if (!sort_special) {
-            const sa = Boolean(a?.is_special);
-            const sb = Boolean(b?.is_special);
-            if (sa !== sb) return sa ? -1 : 1;
-            if (sa && sb) {
-                const ra = SPECIAL_RANK[a?.kind] || 99;
-                const rb = SPECIAL_RANK[b?.kind] || 99;
-                if (ra !== rb) return ra - rb;
-                return compare_names(a, b);
-            }
-        }
-        return compare_by_order(a, b, arrange_order);
-    });
-    return copy;
-}
+// Pure 4-corner desktop grid slot coordinate and drop-placement calculator.
 
 function compute_grid_metrics(workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8) {
     const pad = 16;
@@ -106,23 +46,15 @@ export function snap_pixel_to_slot(px, py, workarea, cell_width, cell_height, st
     return slot_to_pixel(col, row, m);
 }
 
-export function is_desktop_trust_satisfied(trusted_attr, unix_mode) {
-    return trusted_attr === 'true' || ((Number(unix_mode) & 0o111) !== 0);
-}
-
-export function is_home_desktop_dir(desk_path, home_path) {
-    if (typeof desk_path !== 'string' || typeof home_path !== 'string') return false;
-    const d = desk_path.replace(/\/+$/, ''), h = home_path.replace(/\/+$/, '');
-    return d.length > 0 && d === h;
-}
-
 export function compute_grid_positions(
     count_or_entries, workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8, custom_slots = null,
 ) {
     const is_arr = Array.isArray(count_or_entries);
     const raw_len = is_arr ? count_or_entries.length : (Number(count_or_entries) || 0);
     const total = Math.max(0, Math.min(320, Math.floor(raw_len)));
-    if (total === 0) return [];
+    if (total === 0) {
+        return [];
+    }
 
     const m = compute_grid_metrics(workarea, cell_width, cell_height, start_corner, gap);
     const positions = new Array(total);
@@ -146,7 +78,9 @@ export function compute_grid_positions(
     let scan = 0;
     const max_slots = m.max_cols * m.max_rows;
     for (let idx = 0; idx < total; idx += 1) {
-        if (positions[idx]) continue;
+        if (positions[idx]) {
+            continue;
+        }
         while (scan < max_slots) {
             const c = Math.min(m.max_cols - 1, Math.floor(scan / m.max_rows));
             const r = scan % m.max_rows;
@@ -167,19 +101,33 @@ export function compute_grid_positions(
     return positions;
 }
 
-export function parse_uri_list(raw_text) {
-    if (typeof raw_text !== 'string' || raw_text.length === 0) return [];
-    const out = [], seen = new Set();
-    for (const line of raw_text.replace(/\0/g, '').split(/\r?\n/)) {
-        const s = line.split('\t')[0].trim();
-        if (!s || s.startsWith('#') || !/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(s)) continue;
-        if (!seen.has(s)) {
-            seen.add(s);
-            out.push(s);
-            if (out.length >= 256) break;
+function collect_occupied_slots(drop, layout, m) {
+    const occupied = new Set();
+    const { entries = null, custom_slots = null } = drop;
+    if (Array.isArray(entries) && entries.length > 0) {
+        const placed = compute_grid_positions(
+            entries,
+            layout.workarea,
+            layout.cell_width,
+            layout.cell_height,
+            layout.start_corner ?? 'top-left',
+            layout.gap ?? 8,
+            custom_slots,
+        );
+        for (const p of placed) {
+            occupied.add(`${p.col},${p.row}`);
+        }
+        return occupied;
+    }
+    if (custom_slots && typeof custom_slots === 'object') {
+        for (const s of Object.values(custom_slots)) {
+            if (s && typeof s.col === 'number' && typeof s.row === 'number') {
+                const p = slot_to_pixel(s.col, s.row, m);
+                occupied.add(`${p.col},${p.row}`);
+            }
         }
     }
-    return out;
+    return occupied;
 }
 
 // Computes the free grid slots for a file drop. The `drop` argument carries the
@@ -187,36 +135,32 @@ export function parse_uri_list(raw_text) {
 // `layout` argument carries the grid geometry (workarea, cell_width,
 // cell_height, start_corner, gap).
 export function compute_dropped_file_slots(drop, layout) {
-    const { count, start_col, start_row, custom_slots = null, entries = null } = drop;
+    const { count, start_col, start_row } = drop;
     const { workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8 } = layout;
     const n = Math.max(0, Math.min(256, Math.floor(Number(count) || 0)));
-    if (n === 0) return [];
-    const m = compute_grid_metrics(workarea, cell_width, cell_height, start_corner, gap);
-    const occupied = new Set();
-    if (Array.isArray(entries) && entries.length > 0) {
-        for (const p of compute_grid_positions(entries,
-            workarea, cell_width, cell_height, start_corner, gap, custom_slots)) occupied.add(`${p.col},${p.row}`);
-    } else if (custom_slots && typeof custom_slots === 'object') {
-        for (const s of Object.values(custom_slots)) {
-            if (s &&
-                typeof s.col === 'number' &&
-                typeof s.row === 'number') { const p = slot_to_pixel(s.col, s.row, m); occupied.add(`${p.col},${p.row}`); }
-        }
+    if (n === 0) {
+        return [];
     }
-    const out = [], max_slots = m.max_cols * m.max_rows;
+    const m = compute_grid_metrics(workarea, cell_width, cell_height, start_corner, gap);
+    const occupied = collect_occupied_slots(drop, layout, m);
+    const out = [];
+    const max_slots = m.max_cols * m.max_rows;
     const sc = Math.max(0, Math.min(m.max_cols - 1, Math.floor(Number.isFinite(start_col) ? start_col : 0)));
     const sr = Math.max(0, Math.min(m.max_rows - 1, Math.floor(Number.isFinite(start_row) ? start_row : 0)));
     const cursor = sc * m.max_rows + sr;
     for (let step = 0; step < max_slots && out.length < n; step += 1) {
-        const idx = (cursor + step) % max_slots,
-            pos = slot_to_pixel(Math.floor(idx / m.max_rows), idx % m.max_rows, m), key = `${pos.col},${pos.row}`;
-        if (!occupied.has(key)) { occupied.add(key); out.push({ col: pos.col, row: pos.row, x: pos.x, y: pos.y }); }
+        const idx = (cursor + step) % max_slots;
+        const pos = slot_to_pixel(Math.floor(idx / m.max_rows), idx % m.max_rows, m);
+        const key = `${pos.col},${pos.row}`;
+        if (!occupied.has(key)) {
+            occupied.add(key);
+            out.push({ col: pos.col, row: pos.row, x: pos.x, y: pos.y });
+        }
     }
     while (out.length < n) {
-        const i = out.length,
-            pos = slot_to_pixel(sc + Math.floor((sr + i) / m.max_rows), (sr + i) % m.max_rows, m);
+        const i = out.length;
+        const pos = slot_to_pixel(sc + Math.floor((sr + i) / m.max_rows), (sr + i) % m.max_rows, m);
         out.push({ col: pos.col, row: pos.row, x: pos.x, y: pos.y });
     }
     return out;
 }
-

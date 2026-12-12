@@ -3,19 +3,23 @@
 
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
-import { NETWORK_SCHEMES, is_network_mount, load_square_image_gicon } from '../shell/desktop/file_scanner.js';
-import { SUITE_COLOR_TARGETS,
-    format_rgba, is_dark_rgba, parse_rgba, sync_color_across_suite, text_color_for_css } from '../shell/ui/settings/color.js';
+
 const DECODER = new TextDecoder('utf-8');
 const REPO_ROOT = Gio.File.new_for_uri(import.meta.url).get_parent().get_parent().get_path();
-const BANNED_STEMS = new Set(['util',
-    'utils', 'lib', 'helper', 'helpers', 'common', 'misc', 'shared', 'base', 'core', 'types', 'mod']);
+const BANNED_STEMS = new Set([
+    'util', 'utils', 'lib', 'helper', 'helpers', 'common', 'misc', 'shared', 'base', 'core', 'types', 'mod',
+]);
 const CODE_ROOTS = ['core', 'shell'].map((name) => GLib.build_filenamev([REPO_ROOT, name]));
 const is_code = (file) => CODE_ROOTS.some((root) => file.startsWith(root + '/'));
-function assert(cond, msg) { if (!cond) throw new Error(`Verification failed: ${msg}`); }
+
+function assert(cond, msg) {
+    if (!cond) throw new Error(`Verification failed: ${msg}`);
+}
+
 function read_text(path) {
     const [ok, bytes] = GLib.file_get_contents(path);
-    assert(ok, `failed to read ${path}`); return DECODER.decode(bytes);
+    assert(ok, `failed to read ${path}`);
+    return DECODER.decode(bytes);
 }
 
 function walk_repo(dir_path, js_files, dirs) {
@@ -33,23 +37,30 @@ function walk_repo(dir_path, js_files, dirs) {
 }
 
 function verify_page_rules_and_lint(js_files, dirs) {
-    assert(js_files.length <= 32, `expected 12 .js files, found ${js_files.length}`);
-    const legacy = ['imports.gi',
-        'imports.ui', 'imports.misc', 'ExtensionUtils', 'Meta.LaterType', 'Clutter.Container', 'add_actor', 'remove_actor'];
+    assert(js_files.length <= 32, `expected at most 32 .js files, found ${js_files.length}`);
+    const legacy = [
+        'imports.gi', 'imports.ui', 'imports.misc', 'ExtensionUtils',
+        'Meta.LaterType', 'Clutter.Container', 'add_actor', 'remove_actor',
+    ];
     for (const file of js_files) {
         const content = read_text(file);
         const lines = content.endsWith('\n') ? content.slice(0, -1).split('\n') : content.split('\n');
-        assert(lines.length >= 16 && lines.length <= 256, `Page Rule violation: ${file} has ${lines.length} lines (16..=256)`);
+        assert(lines.length >= 16 && lines.length <= 256,
+            `Page Rule violation: ${file} has ${lines.length} lines (16..=256)`);
         assert(lines[0] === '// SPDX-License-Identifier: GPL-3.0-or-later', `Missing SPDX header in ${file}`);
-        assert(lines[1].startsWith('// ') && lines[1].length >= 12, `Missing concise module description on line 2 of ${file}`);
-        if (is_code(file)) for (const sym of legacy) assert(!content.includes(sym),
-            `Forbidden legacy symbol '${sym}' in ${file}`);
+        assert(lines[1].startsWith('// ') && lines[1].length >= 12,
+            `Missing concise module description on line 2 of ${file}`);
+        if (is_code(file)) {
+            for (const sym of legacy) assert(!content.includes(sym), `Forbidden legacy symbol '${sym}' in ${file}`);
+        }
         for (let idx = 0; idx < lines.length; idx += 1) {
-            const raw = lines[idx], ln = idx + 1, code = raw.split('//')[0];
-            assert(raw.length <= 200, `Line ${ln} of ${file} exceeds 200 chars (${raw.length})`);
+            const raw = lines[idx];
+            const ln = idx + 1;
+            const code = raw.split('//')[0];
+            assert(raw.length <= 128, `Line ${ln} of ${file} exceeds 128 chars (${raw.length})`);
             if (!is_code(file)) continue;
-            assert(!code.trimStart().startsWith('var ') &&
-                !code.includes(' var ') && !code.includes('(var '), `Forbidden var in ${file}:${ln}`);
+            assert(!code.trimStart().startsWith('var ') && !code.includes(' var ') && !code.includes('(var '),
+                `Forbidden var in ${file}:${ln}`);
             for (let i = 0; i < code.length - 1; i += 1) {
                 const prev = i > 0 ? code[i - 1] : '';
                 const prev_eq = prev === '=' || prev === '!' || prev === '<' || prev === '>';
@@ -68,11 +79,9 @@ function verify_page_rules_and_lint(js_files, dirs) {
             if (!name.startsWith('.') && name !== 'dist' && name !== 'target') visible.push(name);
         }
         enumerator.close(null);
-        assert(visible.length <= 8, `Directory density violation: ${dir_path} has ${visible.length} visible entries (max 8)`);
+        assert(visible.length <= 8,
+            `Directory density violation: ${dir_path} has ${visible.length} visible entries (max 8)`);
         for (const name of visible) {
-            if (dir_path === REPO_ROOT && name === 'core') continue;
-            if (dir_path === REPO_ROOT && name === 'core') continue;
-            if (dir_path === REPO_ROOT && name === 'core') continue;
             if (dir_path === REPO_ROOT && name === 'core') continue;
             const stem = (name.includes('.') ? name.slice(0, name.lastIndexOf('.')) : name).toLowerCase();
             assert(!BANNED_STEMS.has(stem), `Banned generic name '${name}' in ${dir_path}`);
@@ -82,22 +91,25 @@ function verify_page_rules_and_lint(js_files, dirs) {
 
 function verify_boundaries_and_invariants() {
     const shared = [
-        'shell/prefs.js', 'core/desktop/desktop_grid.js', 'core/ui/tile_style.js',
-        'shell/ui/settings/color.js', 'core/ui/settings/gsettings.js', 'shell/ui/settings/prefs_pages.js',
-        'shell/ui/settings/prefs_rows.js', 'shell/ui/settings/appearance_page.js',
-        'shell/ui/settings/about_page.js',
+        'shell/prefs.js', 'core/desktop/desktop_grid.js', 'core/desktop/entry_rules.js',
+        'core/ui/tile_style.js', 'shell/ui/settings/color.js', 'core/ui/settings/gsettings.js',
+        'shell/ui/settings/prefs_pages.js', 'shell/ui/settings/prefs_rows.js',
+        'shell/ui/settings/appearance_page.js', 'shell/ui/settings/about_page.js',
     ];
     const compositor_only = ['gi://Meta', 'gi://Clutter', 'gi://St', 'gi://Shell', 'resource:///org/gnome/shell/'];
     for (const rel of shared) {
         for (const raw of read_text(GLib.build_filenamev([REPO_ROOT, rel])).split('\n')) {
-            for (const sym of compositor_only) assert(!raw.includes(sym),
-                `Process-boundary violation: ${rel} imports '${sym}'`);
+            for (const sym of compositor_only) {
+                assert(!raw.includes(sym), `Process-boundary violation: ${rel} imports '${sym}'`);
+            }
         }
     }
     const check_files = [
-        'shell/extension.js', 'shell/prefs.js', 'shell/ui/settings/prefs_pages.js', 'shell/desktop/desktop_manager.js',
-        'shell/desktop/desktop_dnd.js', 'shell/desktop/file_actions.js',
-        'shell/desktop/file_scanner.js', 'shell/desktop/icon_tile.js', 'shell/desktop/context_menu.js',
+        'shell/extension.js', 'shell/prefs.js', 'shell/ui/settings/prefs_pages.js',
+        'shell/desktop/desktop_manager.js', 'shell/desktop/desktop_canvas.js', 'shell/desktop/desktop_dnd.js',
+        'shell/desktop/external_dnd.js', 'shell/desktop/icon_tile.js', 'shell/desktop/context_menu.js',
+        'shell/desktop/files/file_scanner.js', 'shell/desktop/files/desktop_entries.js',
+        'shell/desktop/files/file_actions.js', 'shell/desktop/files/desktop_launch.js',
         'shell/ui/settings/appearance_page.js', 'shell/ui/settings/about_page.js',
         'metadata.json', 'shell/schemas/org.gnome.shell.extensions.seabed.gschema.xml',
     ];
@@ -110,7 +122,7 @@ function verify_boundaries_and_invariants() {
         'https://ubermetroid.github.io/tuition-not-coffee',
         'Derived from Desktop Icons NG', '_backgroundGroup', '[seabed] rescan-debounce',
         '"51"', '"settings-schema": "org.gnome.shell.extensions.seabed"',
-        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.9.3',
+        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.9.4',
         '"name": "Studio 2201: Seabed (Desktop Icons)"', 'Sync Color Across Suite', 'sync_color_across_suite',
         'this.unload_theme()', 'load_stylesheet(file)', 'Support &amp; Community',
         'Clutter.ClickGesture', 'should-handle-sequence', 'may-recognize', 'Clutter.EventPhase',
@@ -127,7 +139,6 @@ function verify_boundaries_and_invariants() {
             `No raw &amp; in ${rel}`);
     }
 }
-
 
 function verify_installed_layout() {
     const dist = GLib.build_filenamev([REPO_ROOT, 'dist']);
@@ -157,7 +168,8 @@ function verify_installed_layout() {
     }
 }
 
-const js_files = [], dirs = [];
+const js_files = [];
+const dirs = [];
 walk_repo(REPO_ROOT, js_files, dirs);
 verify_page_rules_and_lint(js_files, dirs);
 verify_boundaries_and_invariants();

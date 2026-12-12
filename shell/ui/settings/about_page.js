@@ -16,8 +16,12 @@ function add_link_row(group, title, subtitle, button_label, url, fallback_url = 
         new Gtk.UriLauncher({ uri: url }).launch(win, null, (launcher, res) => {
             try {
                 launcher.launch_finish(res);
-            } catch (_e) {
-                if (fallback_url) new Gtk.UriLauncher({ uri: fallback_url }).launch(win, null, null);
+            } catch (err) {
+                if (fallback_url) {
+                    new Gtk.UriLauncher({ uri: fallback_url }).launch(win, null, null);
+                } else {
+                    console.warn(`[seabed] Failed to launch URI ${url}: ${err.message}`);
+                }
             }
         });
     });
@@ -65,7 +69,7 @@ function build_support_group() {
     return support_group;
 }
 
-export function build_about_page(version_name = 'v1.9.3') {
+export function build_about_page(version_name = 'v1.9.4') {
     const page = new Adw.PreferencesPage({
         title: 'About & Support',
         icon_name: 'help-about-symbolic',
@@ -81,7 +85,7 @@ export function build_about_page(version_name = 'v1.9.3') {
         title: 'Seabed Release Version',
         subtitle: 'Zero-subprocess, zero-telemetry Wayland desktop icons extension for GNOME Shell',
     });
-    const clean_ver = String(version_name || '1.9.3').replace(/^v/, '');
+    const clean_ver = String(version_name || '1.9.4').replace(/^v/, '');
     ver_row.add_suffix(new Gtk.Label({
         label: `v${clean_ver}`, valign: Gtk.Align.CENTER, css_classes: ['monospace'],
     }));

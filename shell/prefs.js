@@ -87,8 +87,7 @@ function build_desktop_page(ext_settings, settings, signals) {
     return page;
 }
 
-function build_grid_page(ext_settings, settings, signals) {
-    const page = new Adw.PreferencesPage({ title: 'Grid & Sorting', icon_name: 'view-grid-symbolic' });
+function build_grid_size_group(settings) {
     const grid_group = new Adw.PreferencesGroup({
         title: 'Desktop Grid Sizing &amp; Anchor Corner',
         description: 'Control desktop icon zoom level and which screen corner begins the icon grid',
@@ -99,9 +98,7 @@ function build_grid_page(ext_settings, settings, signals) {
         size_labels, Math.max(0, ICON_SIZES.indexOf(settings.icon_size())),
         (idx) => { if (idx >= 0 && idx < ICON_SIZES.length) settings.set_icon_size(ICON_SIZES[idx]); },
     );
-    const corner_labels = [
-        'Top Left (Default)', 'Top Right', 'Bottom Left', 'Bottom Right',
-    ];
+    const corner_labels = ['Top Left (Default)', 'Top Right', 'Bottom Left', 'Bottom Right'];
     const [cr_row, cr_combo] = make_combo_row(
         'Grid Starting Corner', 'Screen corner from which Seabed populates desktop icon columns',
         corner_labels, Math.max(0, START_CORNERS.indexOf(settings.start_corner())),
@@ -109,8 +106,10 @@ function build_grid_page(ext_settings, settings, signals) {
     );
     grid_group.add(sz_row);
     grid_group.add(cr_row);
-    page.add(grid_group);
+    return { group: grid_group, sz_combo, cr_combo };
+}
 
+function build_sort_group(settings) {
     const sort_group = new Adw.PreferencesGroup({
         title: 'Sorting &amp; Folder Ordering',
         description: 'Choose how desktop files, folders, and special shortcuts are ordered',
@@ -134,19 +133,29 @@ function build_grid_page(ext_settings, settings, signals) {
     );
     sort_group.add(ord_row);
     sort_group.add(sp_row);
-    page.add(sort_group);
+    return { group: sort_group, ord_combo, sp_sw };
+}
+
+function build_grid_page(ext_settings, settings, signals) {
+    const page = new Adw.PreferencesPage({ title: 'Grid & Sorting', icon_name: 'view-grid-symbolic' });
+    const size = build_grid_size_group(settings);
+    const sort = build_sort_group(settings);
+    page.add(size.group);
+    page.add(sort.group);
 
     bind_settings_keys(
         ext_settings,
         ['icon-size', 'start-corner', 'arrange-order', 'sort-special-folders'],
         () => {
             const s_idx = Math.max(0, ICON_SIZES.indexOf(settings.icon_size()));
-            if (sz_combo.selected !== s_idx) sz_combo.selected = s_idx;
+            if (size.sz_combo.selected !== s_idx) size.sz_combo.selected = s_idx;
             const c_idx = Math.max(0, START_CORNERS.indexOf(settings.start_corner()));
-            if (cr_combo.selected !== c_idx) cr_combo.selected = c_idx;
+            if (size.cr_combo.selected !== c_idx) size.cr_combo.selected = c_idx;
             const o_idx = Math.max(0, ARRANGE_ORDERS.indexOf(settings.arrange_order()));
-            if (ord_combo.selected !== o_idx) ord_combo.selected = o_idx;
-            if (sp_sw.active !== settings.sort_special_folders()) sp_sw.active = settings.sort_special_folders();
+            if (sort.ord_combo.selected !== o_idx) sort.ord_combo.selected = o_idx;
+            if (sort.sp_sw.active !== settings.sort_special_folders()) {
+                sort.sp_sw.active = settings.sort_special_folders();
+            }
         },
         signals,
     );
@@ -167,7 +176,10 @@ export default class SeabedPreferences extends ExtensionPreferences {
             for (const [obj, sig] of signals) obj.disconnect(sig);
             signals.length = 0;
         };
-        window.connect('close-request', () => { cleanup(); return false; });
+        window.connect('close-request', () => {
+            cleanup();
+            return false;
+        });
         window.connect('destroy', cleanup);
     }
 }

@@ -28,8 +28,8 @@ test:
 verify: test
 	@harbor verify $(NAME)
 install: pack
-	@mkdir -p $(EXTDIR) && rm -rf $(EXTDIR)/* && cp -r $(DIST)/. $(EXTDIR)/
-	@rm -f $(EXTDIR)/*.shell-extension.zip
+	@rm -rf $(EXTDIR) && mkdir -p $(EXTDIR)
+	@unzip -o -q $(DIST)/$(UUID).shell-extension.zip -d $(EXTDIR)
 	@glib-compile-schemas $(EXTDIR)/schemas
 clean:
 	@rm -rf $(DIST)
