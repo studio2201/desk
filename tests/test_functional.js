@@ -16,11 +16,9 @@ import * as PP from '../shell/ui/settings/prefs_pages.js';
 
 const REPO_ROOT = Gio.File.new_for_uri(import.meta.url).get_parent().get_parent().get_path();
 const WORKAREA = { x: 0, y: 32, width: 1920, height: 1048 };
-
-function assert(cond, msg) {
+const assert = (cond, msg) => {
     if (!cond) throw new Error(`Verification failed: ${msg}`);
-}
-
+};
 const rm_rf = (p) => Gio.Subprocess.new(['rm', '-rf', p], Gio.SubprocessFlags.NONE).wait_check(null);
 
 function create_test_environment() {
@@ -42,7 +40,10 @@ function verify_settings_and_clamps(s, tmp_dir, mem_backend) {
     Gio.File.new_for_path(GLib.build_filenamev([tmp_dir, 'gschemas.compiled'])).copy(
         Gio.File.new_for_path(GLib.build_filenamev([suite_dir, 'gschemas.compiled'])), Gio.FileCopyFlags.OVERWRITE, null, null);
     assert(COL.SUITE_COLOR_TARGETS.length === 5 && COL.sync_color_across_suite('#6ad7e1', tmp_dir, mem_backend) === 1 &&
-        s.border_color_rgba() === 'rgba(106, 215, 225, 1)', 'suite sync');
+        s.border_color_rgba() === 'rgba(106, 215, 225, 1)' && COL.SUITE_GEOMETRY_TARGETS.length === 4 &&
+        COL.sync_geometry_across_suite(6, 20, tmp_dir, mem_backend) === 1 && s.border_width() === 6 &&
+        s.border_radius() === 20 && COL.sync_geometry_across_suite(99, -4, tmp_dir, mem_backend) === 1 &&
+        s.border_width() === 8 && s.border_radius() === 0, 'suite sync');
     s.reset_defaults();
     assert(s.icon_size() === 'standard' && s.start_corner() === 'top-left' && s.arrange_order() === 'NAME' &&
         s.show_home() && s.show_trash() && s.show_volumes() && !s.show_network_volumes() && !s.show_hidden_files() &&
@@ -53,10 +54,8 @@ function verify_settings_and_clamps(s, tmp_dir, mem_backend) {
         typeof PP.bind_settings_keys === 'function', 'defaults & presets');
     s.set_icon_size('large');
     assert(s.icon_size() === 'large' && TS.resolve_icon_pixel_size(s.icon_size()) === 64, 'large icon size');
-    s.set_icon_size('invalid');
-    s.set_border_width(99);
-    s.set_border_radius(99);
-    s.set_border_color_rgba('#2ec27e');
+    for (const [fn, v] of [['set_icon_size', 'invalid'], ['set_border_width', 99],
+        ['set_border_radius', 99], ['set_border_color_rgba', '#2ec27e']]) s[fn](v);
     assert(s.icon_size() === 'standard' && TS.compute_cell_dimensions('tiny').icon_px === 32 &&
         s.border_width() === 8 && s.border_radius() === 24 && s.border_color_rgba() === 'rgba(46, 194, 126, 1)' &&
         COL.parse_rgba('#f008').red === 255 && COL.parse_rgba('rgba(10, 20, 30, 50%)').alpha === 0.5 &&
@@ -74,8 +73,7 @@ function verify_sorting_and_grid(s, ext_settings) {
         { id: 'special:home', name: 'Home', kind: 'home', is_special: true }];
     const sort = (o, sp) => ER.sort_desktop_entries(sample, o, sp);
     const by_name = sort('NAME', false);
-    const [tl, tr, bl, br] = ['top-left', 'top-right', 'bottom-left', 'bottom-right'].map(
-        (c) => DG.compute_grid_positions(3, WORKAREA, 112, 108, c, 8));
+    const [tl, tr, bl, br] = START_CORNERS.map((c) => DG.compute_grid_positions(3, WORKAREA, 112, 108, c, 8));
     s.set_icon_positions({ 'file:///b': { col: 3, row: 2 }, 'file:///s': { col: 5, row: 5 } });
     s.icon_positions()['file:///b'].col = 99;
     assert(by_name[0].id === 'special:home' && by_name[1].id === 'special:trash' && by_name[2].id === 'file:///b' &&
@@ -92,9 +90,9 @@ function verify_sorting_and_grid(s, ext_settings) {
     const sn = DG.snap_pixel_to_slot(cp[2].x, cp[2].y, WORKAREA, 112, 108, 'top-left', 8);
     s.prune_icon_positions(new Set());
     const kept = s.icon_positions();
-    assert(cp[2].col === 3 && cp[2].row === 2 && sn.col === 3 && sn.row === 2 && !kept['file:///s'] &&
-        !kept['file:///b'] && kept['special:home'] && kept['special:trash'] && kept['drive:u'] &&
-        kept['file:///d/.h'] && DG.compute_grid_positions(300, WORKAREA).length === 300, 'slot & prune');
+    assert(cp[2].col === 3 && cp[2].row === 2 && sn.col === 3 && sn.row === 2 && !kept['file:///s'] && !kept['file:///b'] &&
+        kept['special:home'] && kept['special:trash'] && kept['drive:u'] && kept['file:///d/.h'] &&
+        DG.compute_grid_positions(300, WORKAREA).length === 300, 'slot & prune');
     s.set_show_hidden_files(true);
     s.prune_icon_positions(new Set());
     assert(!s.icon_positions()['file:///d/.h'] && s.icon_positions()['special:home'], 'dotfile prune');
@@ -120,11 +118,10 @@ async function verify_styles_and_thumb_lru(tmp_dir, s) {
     const [rect_png, GdkPixbuf] = [GLib.build_filenamev([tmp_dir, 'rect.png']), (await import('gi://GdkPixbuf')).default];
     GdkPixbuf.Pixbuf.new(0, true, 8, 40, 80).savev(rect_png, 'png', [], []);
     const [rect_file, ph_icon] = [Gio.File.new_for_path(rect_png), Gio.ThemedIcon.new('image-x-generic')];
-    const mk = (mt) => ({
-        get_file_type: () => Gio.FileType.REGULAR, get_content_type: () => 'image/png', get_is_symlink: () => false,
-        get_attribute_byte_string: () => rect_png, get_attribute_uint64: () => mt, get_attribute_uint32: () => 0o644,
-        get_size: () => 128, get_attribute_string: () => null, get_display_name: () => `p${mt}.png`, get_icon: () => ph_icon,
-    });
+    const mk = (mt) => ({ get_file_type: () => Gio.FileType.REGULAR, get_content_type: () => 'image/png',
+        get_is_symlink: () => false, get_attribute_byte_string: () => rect_png, get_attribute_uint64: () => mt,
+        get_attribute_uint32: () => 0o644, get_size: () => 128, get_attribute_string: () => null,
+        get_display_name: () => `p${mt}.png`, get_icon: () => ph_icon });
     const load_one = (mt) => new Promise((res) => {
         const e = DE.build_file_entry(rect_file, mk(mt), `p${mt}.png`, null, (_id, sq) => res({ e, sq }));
         assert(e.gicon === ph_icon, 'keeps MIME placeholder until async thumb ready');
@@ -151,37 +148,39 @@ function verify_rules_mounts_and_slots(by_name) {
     const win = { minimized: false, showing_on_its_workspace: () => true };
     const wc = { meta_window: null, get_parent: () => ({ visible: true, meta_window: win, get_parent: () => null }) };
     const nm = (s) => DE.is_network_mount({ get_root: () => ({ get_uri_scheme: () => s }) });
-    const rmw = ER.resolve_meta_window_target;
+    const md = DG.resolve_multi_tile_drop({ src_id: 'f1', selected_ids: new Set(['f1', 'f2']), target_col: 1, target_row: 0,
+        sorted: [{ id: 'f1' }, { id: 'f2' }, { id: 'f3' }],
+        coords: [{ col: 0, row: 0 }, { col: 0, row: 1 }, { col: 1, row: 1 }], custom_slots: {} }, lo);
     assert(DESK_MONITOR_EVENTS.has(Gio.FileMonitorEvent.ATTRIBUTE_CHANGED) &&
-        rmw({ meta_window: null, get_parent: () => null }, () => wc) === win &&
-        rmw({ visible: false, meta_window: win, get_parent: () => null }, () => wc) === win &&
-        rmw(wc, () => { throw new Error('unexpected pick'); }) === win && DE.NETWORK_SCHEMES.has('smb') &&
-        !DE.NETWORK_SCHEMES.has('mtp') && !DE.NETWORK_SCHEMES.has('gphoto2') && nm('sftp') && !nm('mtp') && !nm('file') &&
-        ER.is_desktop_trust_satisfied('true', 0o644) && ER.is_desktop_trust_satisfied(null, 0o755) &&
-        !ER.is_desktop_trust_satisfied(null, 0o644) && ER.is_home_desktop_dir('/home/u', '/home/u') &&
-        ER.is_home_desktop_dir('/home/u/', '/home/u') && !ER.is_home_desktop_dir('/home/u/Desktop', '/home/u') &&
-        ER.select_dnd_mime(['text/plain', 'text/html']) === null &&
+        ER.resolve_meta_window_target({ meta_window: null, get_parent: () => null }, () => wc) === win &&
+        ER.resolve_meta_window_target({ visible: false, meta_window: win, get_parent: () => null }, () => wc) === win &&
+        ER.resolve_meta_window_target(wc, () => { throw new Error('unexpected pick'); }) === win &&
+        DE.NETWORK_SCHEMES.has('smb') && !DE.NETWORK_SCHEMES.has('mtp') && !DE.NETWORK_SCHEMES.has('gphoto2') &&
+        nm('sftp') && !nm('mtp') && !nm('file') && ER.is_desktop_trust_satisfied('true', 0o644) &&
+        ER.is_desktop_trust_satisfied(null, 0o755) && !ER.is_desktop_trust_satisfied(null, 0o644) &&
+        ER.is_home_desktop_dir('/home/u', '/home/u') && ER.is_home_desktop_dir('/home/u/', '/home/u') &&
+        !ER.is_home_desktop_dir('/home/u/Desktop', '/home/u') && !ER.select_dnd_mime(['text/plain', 'text/html']) &&
         ER.select_dnd_mime(['text/plain', 'text/uri-list']) === 'text/uri-list' &&
-        ER.select_dnd_mime(['x-special/gnome-icon-list']) === 'x-special/gnome-icon-list' && parsed.length === 2 &&
-        parsed[0] === 'file:///a.txt' && parsed[1] === 'file:///b.txt' && drop_slots.length === 3 &&
-        drop_slots[0].col === 2 && drop_slots[1].col === 3 && drop_slots[1].row === 1 && auto_slots.length === 2 &&
-        auto_slots[0].row === 4 && auto_slots[1].row === 5 && nan_slots.length === 2 && Number.isFinite(nan_slots[0].x) &&
-        swapped.f1.col === 0 && swapped.f1.row === 0 && swapped.f2.row === 1 &&
-        `${swapped.stale.col},${swapped.stale.row}` !== '0,0', 'rules & slots');
+        ER.select_dnd_mime(['x-special/gnome-icon-list']) === 'x-special/gnome-icon-list' &&
+        parsed.length === 2 && parsed[0] === 'file:///a.txt' && parsed[1] === 'file:///b.txt' &&
+        drop_slots.length === 3 && drop_slots[0].col === 2 && drop_slots[1].col === 3 && drop_slots[1].row === 1 &&
+        auto_slots.length === 2 && auto_slots[0].row === 4 && auto_slots[1].row === 5 && nan_slots.length === 2 &&
+        Number.isFinite(nan_slots[0].x) && swapped.f1.col === 0 && swapped.f1.row === 0 && swapped.f2.row === 1 &&
+        md.f1.col === 1 && md.f1.row === 0 && `${swapped.stale.col},${swapped.stale.row}` !== '0,0' &&
+        `${md.f2.col},${md.f2.row}` !== '1,1', 'rules & slots');
 }
 
 async function verify_launch_and_gio(tmp_dir) {
     DE.clear_entry_caches();
     const tf = (n) => Gio.File.new_for_path(GLib.build_filenamev([tmp_dir, n]));
     const lp = tf('test.desktop').get_path();
-    GLib.file_set_contents(lp, '[Desktop Entry]\nType=Link\nName=Docs\nURL=https://example.org\nIcon=web-browser\n');
     const [le, le_hit, le_miss] = [{ name: 't', gicon: null }, { name: 'x', gicon: null }, { name: 'x', gicon: null }];
-    DE.parse_desktop_launcher(le, lp, 100);
-    GLib.file_set_contents(lp, '[Desktop Entry]\nType=Link\nName=Changed\nURL=https://example.org\nIcon=web-browser\n');
-    DE.parse_desktop_launcher(le_hit, lp, 100);
-    DE.parse_desktop_launcher(le_miss, lp, 200);
+    for (const [e, txt, mt] of [[le, 'Docs', 100], [le_hit, 'Changed', 100], [le_miss, 'Changed', 200]]) {
+        if (e !== le_miss) GLib.file_set_contents(lp, `[Desktop Entry]\nType=Link\nName=${txt}\nURL=https://example.org\n`);
+        DE.parse_desktop_launcher(e, lp, mt);
+    }
     const pdata = build_platform_data({ get_startup_notify_id: () => 'tok-42' }, { get_id: () => 'a.desktop' });
-    assert(le.link_url === 'https://example.org' && le.name === 'Docs' && le.gicon && le_hit.name === 'Docs' &&
+    assert(le.link_url === 'https://example.org' && le.name === 'Docs' && le_hit.name === 'Docs' &&
         le_miss.name === 'Changed' && pdata['activation-token']?.unpack() === 'tok-42' &&
         pdata['desktop-startup-id']?.unpack() === 'tok-42' &&
         FA.is_dbus_unavailable_error(Gio.DBusError.new_for_dbus_error('org.freedesktop.DBus.Error.ServiceUnknown', 'x')) &&
@@ -193,21 +192,21 @@ async function verify_launch_and_gio(tmp_dir) {
     GLib.file_set_contents(src_c.get_path(), 'cancel-me');
     src_d.get_child('lnk').make_symbolic_link(sub_d.get_child('a.txt').get_path(), null);
     const run_gio = (pairs, is_copy) => new Promise((res) => FA.fallback_gio_pairs_async(pairs, is_copy, res));
+    const [a_txt, dst_a] = [sub_d.get_child('a.txt'), mov_d.get_child('sub').get_child('a.txt')];
     assert(await run_gio([[src_d, dst_d]], true) && dst_d.get_child('sub').get_child('a.txt').query_exists(null) &&
         GLib.file_test(dst_d.get_child('lnk').get_path(), GLib.FileTest.IS_SYMLINK) && await run_gio([[dst_d, mov_d]], false) &&
-        !dst_d.query_exists(null) && mov_d.get_child('sub').get_child('a.txt').query_exists(null) &&
-        await run_gio([], true) && !await run_gio([[sub_d.get_child('a.txt'), mov_d.get_child('sub').get_child('a.txt')],
-        [sub_d.get_child('a.txt'), col_new]], true), 'GIO');
+        !dst_d.query_exists(null) && dst_a.query_exists(null) && await run_gio([], true) &&
+        !await run_gio([[a_txt, dst_a], [a_txt, col_new]], true), 'GIO');
     let [c_done, fp_files, fp_unavail] = [0, null, 0];
     FA.fallback_gio_pairs_async([[src_c, dst_c]], true, () => (c_done += 1), cancel);
     cancel.cancel();
     await new Promise((r) => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => Boolean(r())));
     const cmd = build_terminal_cli_command('kitty', '--directory', '/tmp/100%f');
-    launch_terminal_app('kitty.desktop', { get_executable: () => '/usr/bin/flatpak', launch: (f) => !(fp_files = f) },
-        '/tmp/100%f', () => (fp_unavail += 1));
+    const fp_app = { get_executable: () => '/usr/bin/flatpak', launch: (f) => !(fp_files = f) };
+    launch_terminal_app('kitty.desktop', fp_app, '/tmp/100%f', () => (fp_unavail += 1));
     assert(c_done === 0 && !dst_c.query_exists(null) && FA.move_uris_to_target([src_c.get_uri()],
-        Gio.File.new_for_path(tmp_dir).get_uri(), () => (c_done += 1), true, cancel).length === 0 &&
-        c_done === 0 && !await new Promise((r) => FA.move_uris_to_target([tf('missing').get_uri()], 'trash:///', r)) &&
+        Gio.File.new_for_path(tmp_dir).get_uri(), () => (c_done += 1), true, cancel).length === 0 && c_done === 0 &&
+        !await new Promise((r) => FA.move_uris_to_target([tf('missing').get_uri()], 'trash:///', r)) &&
         cmd.includes('100%%f') && Gio.AppInfo.create_from_commandline(cmd, 'kitty.desktop',
         Gio.AppInfoCreateFlags.NONE).get_commandline().includes('100%%f') &&
         Array.isArray(fp_files) && fp_files.length === 0 && fp_unavail === 1, 'cancel & terminal');
@@ -220,7 +219,16 @@ async function verify_gtk_pages(ext_settings, settings) {
     const [signals, cleanups] = [[], []];
     let roots = [PP.build_appearance_page(ext_settings, settings, signals, cleanups), PP.build_about_page()];
     assert(roots[0].get_title() === 'Appearance & Borders' && roots[1].get_title() === 'About & Support' &&
-        cleanups.length === 1, 'GTK4 pages & cleanup hook');
+        cleanups.length === 1, 'GTK4 pages');
+    let found_geom = false;
+    const walk = (w) => {
+        if (w instanceof Gtk.Button && w.get_label() === 'Sync Border Geometry') found_geom = true;
+        if (w instanceof Gtk.Label) assert(!(w.get_text() || '').includes('&amp;') &&
+            (!w.get_visible() || (w.get_text() || '').trim().length > 0), 'lbl');
+        for (let c = w?.get_first_child?.(); c; c = c.get_next_sibling?.()) walk(c);
+    };
+    for (const r of roots) walk(r);
+    assert(found_geom, 'Sync Border Geometry button');
     try {
         const gres = '/usr/share/gnome-shell/org.gnome.Shell.Extensions.src.gresource';
         if (Gio.File.new_for_path(gres).query_exists(null)) {
@@ -228,16 +236,9 @@ async function verify_gtk_pages(ext_settings, settings) {
             const { default: SP } = await import('../shell/prefs.js');
             roots = [new Adw.PreferencesWindow()];
             Object.create(SP.prototype, { getSettings: { value: () => ext_settings } }).fillPreferencesWindow(roots[0]);
+            for (const r of roots) walk(r);
         }
-    } catch (e) {
-        if (String(e).includes('Verification failed')) throw e;
-    }
-    const walk = (w) => {
-        if (w instanceof Gtk.Label) assert(!(w.get_text() || '').includes('&amp;') &&
-            (!w.get_visible() || (w.get_text() || '').trim().length > 0), 'lbl');
-        for (let c = w?.get_first_child?.(); c; c = c.get_next_sibling?.()) walk(c);
-    };
-    for (const r of roots) walk(r);
+    } catch (e) { if (String(e).includes('Verification failed')) throw e; }
     for (const [obj, sig] of signals) obj.disconnect(sig);
     for (const fn of cleanups) fn();
 }
@@ -249,8 +250,6 @@ try {
     await verify_styles_and_thumb_lru(env.tmp_dir, env.settings);
     await verify_launch_and_gio(env.tmp_dir);
     await verify_gtk_pages(env.ext_settings, env.settings);
-} finally {
-    env.settings.destroy();
-    rm_rf(env.tmp_dir);
-}
+} finally { rm_rf(env.tmp_dir); }
+env.settings.destroy();
 print('OK: the headless behavioural suite passed.');

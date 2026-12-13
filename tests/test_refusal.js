@@ -3,6 +3,7 @@
 
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
+import * as CR from '../core/desktop/clipboard_rules.js';
 
 const DECODER = new TextDecoder('utf-8');
 const REPO_ROOT = Gio.File.new_for_uri(import.meta.url).get_parent().get_parent().get_path();
@@ -91,9 +92,9 @@ function verify_page_rules_and_lint(js_files, dirs) {
 
 function verify_boundaries_and_invariants() {
     const shared = [
-        'shell/prefs.js', 'core/desktop/desktop_grid.js', 'core/desktop/entry_rules.js',
-        'core/ui/tile_style.js', 'shell/ui/settings/color.js', 'core/ui/settings/gsettings.js',
-        'shell/ui/settings/prefs_pages.js', 'shell/ui/settings/prefs_rows.js',
+        'shell/prefs.js', 'core/desktop/clipboard_rules.js', 'core/desktop/desktop_grid.js',
+        'core/desktop/entry_rules.js', 'core/ui/tile_style.js', 'shell/ui/settings/color.js',
+        'core/ui/settings/gsettings.js', 'shell/ui/settings/prefs_pages.js', 'shell/ui/settings/prefs_rows.js',
         'shell/ui/settings/appearance_page.js', 'shell/ui/settings/about_page.js',
     ];
     const compositor_only = ['gi://Meta', 'gi://Clutter', 'gi://St', 'gi://Shell', 'resource:///org/gnome/shell/'];
@@ -106,12 +107,14 @@ function verify_boundaries_and_invariants() {
     }
     const check_files = [
         'shell/extension.js', 'shell/prefs.js', 'shell/ui/settings/prefs_pages.js',
-        'shell/desktop/desktop_manager.js', 'shell/desktop/desktop_canvas.js', 'shell/desktop/desktop_dnd.js',
-        'shell/desktop/external_dnd.js', 'shell/desktop/icon_tile.js', 'shell/desktop/context_menu.js',
+        'core/desktop/clipboard_rules.js', 'shell/desktop/desktop_manager.js', 'shell/desktop/desktop_canvas.js',
+        'shell/desktop/desktop_dnd.js', 'shell/desktop/desktop_selection.js', 'shell/desktop/external_dnd.js',
+        'shell/desktop/icon_tile.js', 'shell/desktop/context_menu.js', 'shell/desktop/files/clipboard_ops.js',
         'shell/desktop/files/file_scanner.js', 'shell/desktop/files/desktop_entries.js',
-        'shell/desktop/files/file_actions.js', 'shell/desktop/files/desktop_launch.js',
-        'shell/ui/settings/appearance_page.js', 'shell/ui/settings/about_page.js',
-        'metadata.json', 'shell/schemas/org.gnome.shell.extensions.seabed.gschema.xml',
+        'shell/desktop/files/file_actions.js', 'shell/desktop/files/file_dialogs.js',
+        'shell/desktop/files/desktop_launch.js', 'shell/ui/settings/appearance_page.js',
+        'shell/ui/settings/about_page.js', 'metadata.json',
+        'shell/schemas/org.gnome.shell.extensions.seabed.gschema.xml',
     ];
     const combined = check_files.map((rel) => read_text(GLib.build_filenamev([REPO_ROOT, rel]))).join('\n');
     const reqs = [
@@ -122,7 +125,7 @@ function verify_boundaries_and_invariants() {
         'https://ubermetroid.github.io/tuition-not-coffee',
         'Derived from Desktop Icons NG', '_backgroundGroup', '[seabed] rescan-debounce',
         '"51"', '"settings-schema": "org.gnome.shell.extensions.seabed"',
-        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.9.6',
+        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.10.0',
         '"name": "Studio 2201: Seabed (Desktop Icons)"', 'Sync Color Across Suite', 'sync_color_across_suite',
         'this.unload_theme()', 'load_stylesheet(file)', 'Support &amp; Community',
         'Clutter.ClickGesture', 'should-handle-sequence', 'may-recognize', 'Clutter.EventPhase',
@@ -132,9 +135,13 @@ function verify_boundaries_and_invariants() {
         'tile.update(entry, pos', 'Promise.all([', 'NETWORK_SCHEMES', '_grab', '_animationInProgress',
         'NO_AUTO_START', 'clear_thumb_cache', 'is_dbus_unavailable_error', 'resolve_tile_slot_drop',
         'seabed-drop-preview', 'Main.xdndHandler', 'SELECTION_DND', 'read_external_dnd_uris', 'set_drop_hover',
+        'parse_gnome_copied_files', 'resolve_multi_drag_slots', 'DesktopSelection', 'write_files_to_clipboard',
+        'paste_from_clipboard_async', 'open_rename_dialog', 'open_confirm_delete_dialog', 'open_properties_dialog',
+        'sync_geometry_across_suite', 'Sync Border Geometry', 'set_cut',
     ];
     for (const req of reqs) assert(combined.includes(req), `Missing invariant: ${req}`);
     assert(!combined.includes('Rust installer') && !combined.includes('cargo install'), 'No Rust CLI reference');
+    assert(!combined.includes('is_destroyed'), 'No nonexistent Clutter/St is_destroyed()');
     for (const rel of ['shell/ui/settings/prefs_pages.js',
         'shell/ui/settings/appearance_page.js', 'shell/ui/settings/about_page.js']) {
         assert(!/new Gtk\.Label\(\{[^}]*&amp;/s.test(read_text(GLib.build_filenamev([REPO_ROOT, rel]))),
@@ -170,10 +177,41 @@ function verify_installed_layout() {
     }
 }
 
+function verify_clipboard_rules() {
+    const [cp, ct] = [CR.parse_gnome_copied_files('copy\nfile:///a.txt\nfile:///a.txt\n#c\nhttp://bad\n'),
+        CR.parse_gnome_copied_files('cut\r\nfile:///b.txt\0\nfile:///c.txt')];
+    const ul = CR.parse_uri_list('# comment\nfile:///1.png\nhttps://skip\nfile:///1.png\nfile:///2.png\n');
+    const taken = new Set(['foo.txt', 'foo (copy).txt', 'dir', '.rc']);
+    const hits = CR.intersect_marquee({ x: 10, y: 10, width: 100, height: 100 }, [
+        { key: 'a', x: 0, y: 0, width: 20, height: 20 }, { key: 'b', x: 50, y: 50, width: 30, height: 30 },
+        { key: 'c', x: 200, y: 200, width: 20, height: 20 }]);
+    const multi = CR.resolve_multi_drag_slots({ dcol: 1, drow: 1 },
+        [{ id: 'f1', col: 0, row: 0 }, { id: 'f2', col: 1, row: 0 }], new Set(['1,1']), 3, 3);
+    assert(cp.action === 'copy' && cp.uris.length === 1 && cp.uris[0] === 'file:///a.txt' && ct.action === 'cut' &&
+        ct.uris.length === 2 && CR.parse_gnome_copied_files('unknown\nfile:///x.txt').uris.length === 0 &&
+        ul.length === 2 && ul[1] === 'file:///2.png' && CR.next_unique_name('new.txt', taken) === 'new.txt' &&
+        CR.format_gnome_copied_files('cut', ['file:///x', 'file:///x', 'http://z']) === 'cut\nfile:///x' &&
+        CR.next_unique_name('dir', taken) === 'dir (copy)' && CR.next_unique_name('.rc', taken) === '.rc (copy)' &&
+        CR.next_unique_name('foo.txt', taken) === 'foo (copy 2).txt' &&
+        CR.screenshot_filename(new Date(2026, 11, 13, 9, 5, 7)) === 'Screenshot 2026-12-13 09-05-07.png' &&
+        ['ok.txt', '.env'].every(CR.validate_rename) && !['', '   ', '.', '..', 'a/b'].some(CR.validate_rename) &&
+        hits.join(',') === 'a,b' && multi.length === 2 && `${multi[0].col},${multi[0].row}` !== '1,1' &&
+        multi[1].col === 2 && multi[1].row === 1 &&
+        `${multi[0].col},${multi[0].row}` !== `${multi[1].col},${multi[1].row}` &&
+        CR.is_self_or_descendant_path('/home/u/Desktop/A', '/home/u/Desktop/A') &&
+        CR.is_self_or_descendant_path('/home/u/Desktop/A/', '/home/u/Desktop/A') &&
+        CR.is_self_or_descendant_path('/home/u/Desktop/A', '/home/u/Desktop/A/sub') &&
+        !CR.is_self_or_descendant_path('/home/u/Desktop/A', '/home/u/Desktop/AB') &&
+        !CR.is_self_or_descendant_path('/home/u/Desktop/A', '/home/u/Desktop') &&
+        !CR.is_self_or_descendant_path('', '/home/u/Desktop') &&
+        !CR.is_self_or_descendant_path(null, '/home/u/Desktop'), 'clipboard rules');
+}
+
 const js_files = [];
 const dirs = [];
 walk_repo(REPO_ROOT, js_files, dirs);
 verify_page_rules_and_lint(js_files, dirs);
 verify_boundaries_and_invariants();
+verify_clipboard_rules();
 verify_installed_layout();
 print(`OK: verified ${js_files.length} JS pages across ${dirs.length} directories against the shape ladder.`);

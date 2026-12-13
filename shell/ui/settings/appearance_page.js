@@ -5,7 +5,7 @@ import Adw from 'gi://Adw';
 import GLib from 'gi://GLib';
 import Gdk from 'gi://Gdk';
 import Gtk from 'gi://Gtk';
-import { format_rgba, parse_rgba, sync_color_across_suite } from './color.js';
+import { format_rgba, parse_rgba, sync_color_across_suite, sync_geometry_across_suite } from './color.js';
 import {
     bind_settings_keys, make_combo_row, make_spin_row, make_switch_row,
 } from './prefs_rows.js';
@@ -81,12 +81,9 @@ function build_preset_row(settings, color_button) {
     return { row: combo, combo };
 }
 
-function build_suite_sync_row(settings, cleanups = null) {
-    const row = new Adw.ActionRow({
-        title: 'Sync Color Across Suite',
-        subtitle: 'Apply this accent border color to all installed Studio 2201 extensions (Coral, Kelp, Reef, Seabed, Shoal)',
-    });
-    const button = new Gtk.Button({ label: 'Sync Suite Color', valign: Gtk.Align.CENTER, css_classes: ['pill'] });
+function make_suite_sync_row(title, subtitle, btn_label, timer_name, on_sync, clear_list) {
+    const row = new Adw.ActionRow({ title, subtitle });
+    const button = new Gtk.Button({ label: btn_label, valign: Gtk.Align.CENTER, css_classes: ['pill'] });
     let reset_id = 0;
     const clear_reset = () => {
         if (reset_id !== 0) {
@@ -95,21 +92,45 @@ function build_suite_sync_row(settings, cleanups = null) {
         }
     };
     button.connect('clicked', () => {
-        const count = sync_color_across_suite(settings.border_color_rgba());
+        const count = on_sync();
         button.set_label(`Synced (${count})`);
         clear_reset();
         reset_id = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 3, () => {
             reset_id = 0;
-            button.set_label('Sync Suite Color');
+            button.set_label(btn_label);
             return GLib.SOURCE_REMOVE;
         });
-        GLib.Source.set_name_by_id(reset_id, '[seabed] suite-sync-reset');
+        GLib.Source.set_name_by_id(reset_id, timer_name);
     });
     row.connect('unmap', clear_reset);
-    cleanups?.push(clear_reset);
+    clear_list.push(clear_reset);
     row.add_suffix(button);
     row.activatable_widget = button;
     return row;
+}
+
+function build_suite_sync_rows(ext_settings, settings, cleanups = null) {
+    const clear_list = [];
+    const color_row = make_suite_sync_row(
+        'Sync Color Across Suite',
+        'Apply this accent border color to all installed Studio 2201 extensions (Coral, Kelp, Reef, Seabed, Shoal)',
+        'Sync Suite Color',
+        '[seabed] suite-sync-reset',
+        () => sync_color_across_suite(settings.border_color_rgba()),
+        clear_list,
+    );
+    const geom_row = make_suite_sync_row(
+        'Sync Border Geometry',
+        'Apply border width and corner radius across Studio 2201 extensions (Coral, Kelp, Reef, Seabed)',
+        'Sync Border Geometry',
+        '[seabed] suite-geom-reset',
+        () => sync_geometry_across_suite(ext_settings.get_uint('border-width'), ext_settings.get_uint('border-radius')),
+        clear_list,
+    );
+    cleanups?.push(() => {
+        for (const fn of clear_list) fn();
+    });
+    return [color_row, geom_row];
 }
 
 function build_border_metric_rows(settings) {
@@ -155,9 +176,9 @@ export function build_appearance_page(ext_settings, settings, signals, cleanups 
     const show = build_border_switch_row(settings);
     const color = build_border_color_row(settings);
     const preset = build_preset_row(settings, color.button);
-    const suite_row = build_suite_sync_row(settings, cleanups);
+    const suite_rows = build_suite_sync_rows(ext_settings, settings, cleanups);
     const metrics = build_border_metric_rows(settings);
-    for (const r of [show.row, color.row, preset.row, suite_row, ...metrics.rows]) borders.add(r);
+    for (const r of [show.row, color.row, preset.row, ...suite_rows, ...metrics.rows]) borders.add(r);
     page.add(borders);
 
     const widgets = {

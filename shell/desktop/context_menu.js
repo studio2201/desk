@@ -1,17 +1,23 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Native GNOME Shell PopupMenu for Seabed desktop icons, file operations, and background actions.
+// Native GNOME Shell PopupMenu and action dispatcher for Seabed desktop icons and background actions.
 
-import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import St from 'gi://St';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import * as PopupMenu from 'resource:///org/gnome/shell/ui/popupMenu.js';
+import {
+    delete_entries_permanently_async, has_pasteable_clipboard, paste_from_clipboard_async,
+    trash_entries_async, write_files_to_clipboard,
+} from './files/clipboard_ops.js';
 import { resolve_desktop_dir_path } from './files/desktop_entries.js';
 import {
     launch_desktop_entry, launch_settings_panel, open_dir_in_terminal,
     open_uri_with_ctx, set_desktop_file_trusted,
 } from './files/desktop_launch.js';
 import { create_new_folder_async, empty_trash_async } from './files/file_actions.js';
+import {
+    close_all_dialogs, open_confirm_delete_dialog, open_properties_dialog, open_rename_dialog,
+} from './files/file_dialogs.js';
 import { MAX_TRASH_PROBES } from './files/file_scanner.js';
 
 const SORT_MENU_OPTIONS = Object.freeze([
@@ -23,11 +29,8 @@ const SORT_MENU_OPTIONS = Object.freeze([
 ]);
 
 export class DesktopContextMenu {
-    constructor(ext, settings, on_refresh, cancel = null) {
-        this.ext = ext;
-        this.settings = settings;
-        this.on_refresh = on_refresh;
-        this.cancel = cancel;
+    constructor(ext, settings, on_refresh, cancel = null, selection = null, get_entries = null) {
+        Object.assign(this, { ext, settings, on_refresh, cancel, selection, _get_entries: get_entries });
         this.anchor = new St.Widget({ width: 1, height: 1, opacity: 0, reactive: false });
         Main.uiGroup.add_child(this.anchor);
         this.menu = new PopupMenu.PopupMenu(this.anchor, 0.0, St.Side.TOP);
@@ -42,56 +45,135 @@ export class DesktopContextMenu {
         this.anchor.set_position(Math.round(x), Math.round(y));
     }
 
-    open_for_tile(tile, x, y) {
-        const entry = tile.entry;
-        this.menu.removeAll();
-        this._move_anchor(x, y);
-        if (entry.is_desktop_launcher && !entry.trusted && entry.path) {
-            this._add_item('Allow Launching',
-                () => set_desktop_file_trusted(entry.path, () => this.on_refresh?.(), this.cancel));
-        } else {
-            this._add_item(`Open "${entry.name}"`, () => launch_desktop_entry(entry));
+    _migrate_renamed_slot(old_id, new_id) {
+        if (old_id !== new_id) {
+            const map = this.settings.icon_positions();
+            if (map[old_id]) {
+                map[new_id] = map[old_id];
+                delete map[old_id];
+                this.settings.set_icon_positions(map);
+            }
         }
-        const parent_uri = Gio.File.new_for_path(resolve_desktop_dir_path()).get_uri();
-        const files_uri = (entry.is_special || entry.kind === 'folder') ? entry.uri : parent_uri;
-        this._add_item('Open in Files', () => open_uri_with_ctx(files_uri));
-        if ((entry.kind === 'folder' || entry.kind === 'home' || entry.kind === 'volume') && entry.path) {
-            this._add_item('Open in Terminal', () => open_dir_in_terminal(entry.path));
+        this.selection?.select_only(new_id);
+        this.on_refresh?.(new_id);
+    }
+
+    run_action(action, anchor_entry = null) {
+        const sel = this.selection?.get_selected_entries() || [];
+        const active = sel.length > 0 ? sel : (anchor_entry ? [anchor_entry] : []);
+        const files = active.filter((e) => e && !e.is_special && e.uri);
+        const on_done = (ok) => {
+            if (ok && !this.cancel?.is_cancelled()) this.on_refresh?.();
+        };
+        if (action === 'copy') return write_files_to_clipboard('copy', files.map((e) => e.uri));
+        if (action === 'cut') return write_files_to_clipboard('cut', files.map((e) => e.uri));
+        if (action === 'paste') {
+            const dir = anchor_entry && (anchor_entry.kind === 'folder' || anchor_entry.kind === 'home')
+                ? (anchor_entry.path || resolve_desktop_dir_path()) : resolve_desktop_dir_path();
+            paste_from_clipboard_async(dir, this.cancel, on_done);
+            return true;
         }
-        if (!entry.is_special && entry.uri) {
-            this._add_item('Move to Trash', () => {
-                Gio.File.new_for_uri(entry.uri).trash_async(GLib.PRIORITY_DEFAULT, this.cancel, (f, res) => {
+        if (action === 'select-all') {
+            this.selection?.select_all();
+            return true;
+        }
+        if (action === 'rename') {
+            const target = active.length === 1 && !active[0].is_special ? active[0] : null;
+            if (!target) return false;
+            const names = new Set((this._get_entries?.() || []).filter((e) => !e.is_special).map((e) => e.name));
+            open_rename_dialog(target, names, this.cancel, (oid, nid) => this._migrate_renamed_slot(oid, nid));
+            return true;
+        }
+        if (action === 'trash') {
+            if (files.length === 0) return false;
+            trash_entries_async(files, this.cancel, on_done);
+            return true;
+        }
+        if (action === 'delete-permanent') {
+            if (files.length === 0) return false;
+            open_confirm_delete_dialog(files, (t) => delete_entries_permanently_async(t, this.cancel, on_done));
+            return true;
+        }
+        if (action === 'properties') {
+            const target = anchor_entry || (active.length === 1 ? active[0] : null);
+            if (target) open_properties_dialog(target, this.cancel);
+            return Boolean(target);
+        }
+        if (action === 'escape') {
+            this.close();
+            this.selection?.clear();
+            return true;
+        }
+        return false;
+    }
+
+    _add_unmount_item(entry) {
+        this._add_item('Unmount', () => {
+            try {
+                entry.mount.unmount_with_operation(Gio.MountUnmountFlags.NONE, null, this.cancel, (m, res) => {
                     try {
-                        f.trash_finish(res);
+                        m.unmount_with_operation_finish(res);
                     } catch (err) {
                         if (this.cancel?.is_cancelled()) return;
-                        console.warn(`[seabed] Failed to move ${entry.uri} to trash: ${err.message}`);
+                        console.warn(`[seabed] Failed to unmount ${entry.name}: ${err.message}`);
                     }
                     if (!this.cancel?.is_cancelled()) this.on_refresh?.();
                 });
-            });
+            } catch (err) {
+                console.warn(`[seabed] Failed to start unmount for ${entry.name}: ${err.message}`);
+            }
+        });
+    }
+
+    _add_tile_clipboard_items(entry, multi, file_sel) {
+        if (multi) {
+            if (file_sel.length === 0) return;
+            this._add_item(`Copy (${file_sel.length} Items)`, () => this.run_action('copy'));
+            this._add_item(`Cut (${file_sel.length} Items)`, () => this.run_action('cut'));
+            this._add_item(`Move ${file_sel.length} Items to Trash`, () => this.run_action('trash'));
+            return;
         }
-        if (entry.kind === 'trash') {
+        this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
+        if (!entry.is_special && entry.uri) {
+            this._add_item('Copy', () => this.run_action('copy', entry));
+            this._add_item('Cut', () => this.run_action('cut', entry));
+        }
+        const paste_item = this._add_item('Paste', () => this.run_action('paste', entry));
+        paste_item.setSensitive(has_pasteable_clipboard());
+        if (!entry.is_special && entry.uri) {
+            this._add_item('Rename…', () => this.run_action('rename', entry));
+            this._add_item('Move to Trash', () => this.run_action('trash', entry));
+        }
+    }
+
+    open_for_tile(tile, x, y) {
+        const entry = tile.entry;
+        const sel = this.selection?.get_selected_entries() || [entry];
+        const multi = sel.length > 1 && Boolean(this.selection?.has(entry.id));
+        const file_sel = (multi ? sel : [entry]).filter((e) => e && !e.is_special && e.uri);
+        this.menu.removeAll();
+        this._move_anchor(x, y);
+        if (!multi) {
+            if (entry.is_desktop_launcher && !entry.trusted && entry.path) {
+                this._add_item('Allow Launching',
+                    () => set_desktop_file_trusted(entry.path, () => this.on_refresh?.(), this.cancel));
+            } else {
+                this._add_item(`Open "${entry.name}"`, () => launch_desktop_entry(entry));
+            }
+            const parent_uri = Gio.File.new_for_path(resolve_desktop_dir_path()).get_uri();
+            const files_uri = (entry.is_special || entry.kind === 'folder') ? entry.uri : parent_uri;
+            this._add_item('Open in Files', () => open_uri_with_ctx(files_uri));
+            if ((entry.kind === 'folder' || entry.kind === 'home' || entry.kind === 'volume') && entry.path) {
+                this._add_item('Open in Terminal', () => open_dir_in_terminal(entry.path));
+            }
+        }
+        this._add_tile_clipboard_items(entry, multi, file_sel);
+        if (!multi && entry.kind === 'trash') {
             this._add_item('Empty Trash',
                 () => empty_trash_async(MAX_TRASH_PROBES, () => this.on_refresh?.(), this.cancel));
         }
-        if (entry.kind === 'volume' && entry.mount) {
-            this._add_item('Unmount', () => {
-                try {
-                    entry.mount.unmount_with_operation(Gio.MountUnmountFlags.NONE, null, this.cancel, (m, res) => {
-                        try {
-                            m.unmount_with_operation_finish(res);
-                        } catch (err) {
-                            if (this.cancel?.is_cancelled()) return;
-                            console.warn(`[seabed] Failed to unmount ${entry.name}: ${err.message}`);
-                        }
-                        if (!this.cancel?.is_cancelled()) this.on_refresh?.();
-                    });
-                } catch (err) {
-                    console.warn(`[seabed] Failed to start unmount for ${entry.name}: ${err.message}`);
-                }
-            });
-        }
+        if (!multi && entry.kind === 'volume' && entry.mount) this._add_unmount_item(entry);
+        if (!multi) this._add_item('Properties…', () => this.run_action('properties', entry));
         this.menu.addMenuItem(new PopupMenu.PopupSeparatorMenuItem());
         this._append_common_footer();
         this.menu.open();
@@ -104,6 +186,9 @@ export class DesktopContextMenu {
         const desk_uri = Gio.File.new_for_path(desk_path).get_uri();
         this._add_item('New Folder on Desktop',
             () => create_new_folder_async(desk_path, () => this.on_refresh?.(), this.cancel));
+        const paste_item = this._add_item('Paste', () => this.run_action('paste'));
+        paste_item.setSensitive(has_pasteable_clipboard());
+        this._add_item('Select All', () => this.run_action('select-all'));
         this._add_item('Open in Files', () => open_uri_with_ctx(desk_uri));
         this._add_item('Open in Terminal', () => open_dir_in_terminal(desk_path));
         const sort_sub = new PopupMenu.PopupSubMenuMenuItem('Sort Desktop By');
@@ -146,6 +231,7 @@ export class DesktopContextMenu {
             callback();
         });
         this.menu.addMenuItem(item);
+        return item;
     }
 
     close() {
@@ -153,6 +239,7 @@ export class DesktopContextMenu {
     }
 
     destroy() {
+        close_all_dialogs();
         if (this.menu) {
             this.menu.destroy();
             this.menu = null;
@@ -162,9 +249,6 @@ export class DesktopContextMenu {
             this.anchor.destroy();
             this.anchor = null;
         }
-        this.ext = null;
-        this.settings = null;
-        this.on_refresh = null;
-        this.cancel = null;
+        Object.assign(this, { ext: null, settings: null, on_refresh: null, cancel: null, selection: null, _get_entries: null });
     }
 }

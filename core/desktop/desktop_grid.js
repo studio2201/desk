@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Pure 4-corner desktop grid slot coordinate and drop-placement calculator.
 
-function compute_grid_metrics(workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8) {
+import { resolve_multi_drag_slots } from './clipboard_rules.js';
+
+export function compute_grid_metrics(workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8) {
     const pad = 16;
     const wx = Number(workarea?.x) || 0;
     const wy = Number(workarea?.y) || 0;
@@ -199,5 +201,36 @@ export function resolve_tile_slot_drop(req, layout) {
         }
     }
     map[src_id] = { col: target.col, row: target.row };
+    return map;
+}
+
+export function resolve_multi_tile_drop(req, layout) {
+    const {
+        src_id, selected_ids, target_col, target_row,
+        sorted = [], coords = [], custom_slots = {},
+    } = req;
+    const map = { ...(custom_slots && typeof custom_slots === 'object' ? custom_slots : {}) };
+    if (!src_id || !(selected_ids instanceof Set) || selected_ids.size <= 1 || !selected_ids.has(src_id)) {
+        return resolve_tile_slot_drop(req, layout);
+    }
+    const m = compute_grid_metrics(
+        layout.workarea, layout.cell_width, layout.cell_height, layout.start_corner ?? 'top-left', layout.gap ?? 8,
+    );
+    const target = slot_to_pixel(target_col, target_row, m);
+    const src_idx = sorted.findIndex((e) => e?.id === src_id);
+    const anchor = src_idx >= 0 ? coords[src_idx] : map[src_id];
+    if (!anchor) return resolve_tile_slot_drop(req, layout);
+    const dragged = [];
+    const occupied = new Set();
+    for (let i = 0; i < sorted.length; i += 1) {
+        const id = sorted[i]?.id;
+        const p = coords[i];
+        if (!id || !p) continue;
+        if (selected_ids.has(id)) dragged.push({ id, col: p.col, row: p.row });
+        else occupied.add(`${p.col},${p.row}`);
+    }
+    const delta = { dcol: target.col - anchor.col, drow: target.row - anchor.row };
+    const placed = resolve_multi_drag_slots(delta, dragged, occupied, m.max_cols, m.max_rows);
+    for (const s of placed) map[s.id] = { col: s.col, row: s.row };
     return map;
 }

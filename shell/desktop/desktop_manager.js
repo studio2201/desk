@@ -9,15 +9,16 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import { ExtensionSettings } from '../../core/ui/settings/gsettings.js';
 import { DesktopContextMenu } from './context_menu.js';
 import {
-    clear_canvases, hide_slot_previews, load_desktop_theme, move_tile_to_canvas_point,
-    rebuild_canvases, render_all_canvases, show_slot_preview, sync_all_canvases, unload_desktop_theme,
+    clear_canvases, hide_slot_previews, load_desktop_theme, move_tile_to_canvas_point, rebuild_canvases,
+    render_all_canvases, show_slot_preview, sync_all_canvases, unload_desktop_theme,
 } from './desktop_canvas.js';
-import {
-    apply_pending_drop_placements, bind_ext_dnd_signals, disconnect_ext_key_sig, prefetch_ext_dnd, setup_drag_monitor,
-} from './desktop_dnd.js';
+import { apply_pending_drop_placements, bind_ext_dnd_signals, disconnect_ext_key_sig,
+    prefetch_ext_dnd, setup_drag_monitor } from './desktop_dnd.js';
+import { DesktopSelection } from './desktop_selection.js';
 import { refresh_file_manager_cache } from './external_dnd.js';
+import { bind_clipboard_owner, get_cut_uris } from './files/clipboard_ops.js';
 import { clear_launch_cache } from './files/desktop_launch.js';
-import { move_uri_to_target } from './files/file_actions.js';
+import { move_uris_to_target } from './files/file_actions.js';
 import { DesktopFileScanner } from './files/file_scanner.js';
 
 const RESCAN_KEYS = Object.freeze(['show-home', 'show-trash', 'show-volumes', 'show-network-volumes', 'show-hidden-files']);
@@ -25,11 +26,10 @@ const RELAYOUT_KEYS = Object.freeze([
     'icon-size', 'start-corner', 'arrange-order', 'sort-special-folders', 'show-link-emblem',
     'dark-text-in-labels', 'multi-monitor', 'show-selection-border', 'border-width', 'border-radius', 'border-color-rgba',
 ]);
-
 const NULL_FIELDS = Object.freeze([
-    'stylesheet_file', 'selected_id', 'dragged_entry', 'dragged_tile', 'ext_dnd_source', 'ext_dnd_uris',
-    'ext_hover_target', 'drag_monitor', 'ext_dnd_cancellable', 'ext_dnd_pending_drop', '_hovered_drop_tile',
-    'scanner', 'context_menu', '_tile_callbacks', 'ext_settings', 'settings',
+    'stylesheet_file', 'selection', '_unbind_clipboard', 'dragged_entry', 'dragged_tile', 'ext_dnd_source',
+    'ext_dnd_uris', 'ext_hover_target', 'drag_monitor', 'ext_dnd_cancellable', 'ext_dnd_pending_drop',
+    '_hovered_drop_tile', 'scanner', 'context_menu', '_tile_callbacks', 'ext_settings', 'settings', '_pending_focus_id',
 ]);
 
 export class DesktopManager {
@@ -43,10 +43,12 @@ export class DesktopManager {
         });
         this.settings = new ExtensionSettings(this.ext_settings);
         this.load_theme();
-        this.context_menu = new DesktopContextMenu(
-            ext, this.settings, () => this.scanner?.scan_now(), this.transfer_cancellable);
+        this.selection = new DesktopSelection(this.settings, () => this.canvases, () => this.entries);
+        this.context_menu = new DesktopContextMenu(ext, this.settings, (id = null) => this._refresh(id),
+            this.transfer_cancellable, this.selection, () => this.entries);
         this._tile_callbacks = {
-            on_select: (t) => this._select_tile(t),
+            on_select: (t, keep_multi = false) => this._select_tile(t, keep_multi),
+            on_toggle_select: (t) => this.selection?.toggle(t?.entry?.id),
             on_drag_begin: (t) => {
                 Object.assign(this, { dragged_tile: t, dragged_entry: t.entry });
                 refresh_file_manager_cache(this.fm_cache);
@@ -68,8 +70,10 @@ export class DesktopManager {
             on_drop_into_entry: (s, d, is_copy = false) => {
                 this._set_drop_hover_tile(null);
                 hide_slot_previews(this.canvases);
-                return move_uri_to_target(
-                    s.uri, d.uri, () => this.scanner?.schedule_rescan(60), is_copy, this.transfer_cancellable);
+                const sel = this.selection?.has(s.id) ? this.selection.get_selected_entries() : [s];
+                const uris = sel.filter((e) => e && !e.is_special && e.uri && e.id !== d.id).map((e) => e.uri);
+                return move_uris_to_target(
+                    uris, d.uri, () => this.scanner?.schedule_rescan(60), is_copy, this.transfer_cancellable).length > 0;
             },
         };
         this._rebuild_canvases();
@@ -77,28 +81,33 @@ export class DesktopManager {
         refresh_file_manager_cache(this.fm_cache);
         this.scanner = new DesktopFileScanner(
             this.settings, (entries) => this._on_entries_scanned(entries),
-            (id, gicon) => {
-                for (const c of this.canvases) c.tiles.get(id)?.icon?.set_gicon(gicon);
-            },
+            (id, gicon) => { for (const c of this.canvases) c.tiles.get(id)?.icon?.set_gicon(gicon); },
             (has_trash) => this._on_trash_changed(has_trash));
+        this._unbind_clipboard = bind_clipboard_owner(() => this.selection?.sync_cut_state(get_cut_uris()));
         this._bind_signals();
         this.scanner.scan_now();
     }
 
+    _refresh(focus_id = null) {
+        if (focus_id) this._pending_focus_id = focus_id;
+        this.scanner?.scan_now();
+    }
+
     _on_trash_changed(has_trash) {
         const tr = this.entries.find((e) => e.id === 'special:trash');
-        if (!tr) {
-            this.scanner?.schedule_rescan();
-            return;
-        }
-        const gicon = Gio.ThemedIcon.new(has_trash ? 'user-trash-full' : 'user-trash');
-        Object.assign(tr, { gicon, size: has_trash ? 1 : 0 });
-        for (const c of this.canvases) c.tiles.get('special:trash')?.icon?.set_gicon(gicon);
+        if (tr) {
+            const gicon = Gio.ThemedIcon.new(has_trash ? 'user-trash-full' : 'user-trash');
+            Object.assign(tr, { gicon, size: has_trash ? 1 : 0 });
+            for (const c of this.canvases) c.tiles.get('special:trash')?.icon?.set_gicon(gicon);
+        } else this.scanner?.schedule_rescan();
     }
 
     _on_entries_scanned(entries) {
+        const focus_id = this._pending_focus_id;
+        this._pending_focus_id = null;
         this.entries = entries;
         const ids = new Set(entries.map((e) => e.id));
+        this.selection?.prune(ids);
         this._suppress_pos_sync = true;
         try {
             this.settings.prune_icon_positions(ids);
@@ -109,7 +118,7 @@ export class DesktopManager {
         if (this.dragged_entry && !ids.has(this.dragged_entry.id)) {
             Object.assign(this, { dragged_entry: null, dragged_tile: null });
         }
-        this._render_tiles();
+        this._render_tiles(focus_id);
     }
 
     load_theme() {
@@ -127,8 +136,8 @@ export class DesktopManager {
     _schedule_ui(is_rebuild) {
         if (!is_rebuild && (this._rebuild_id !== 0 || this._relayout_id !== 0)) return;
         const key = is_rebuild ? '_rebuild_id' : '_relayout_id';
-        if (is_rebuild) {
-            if (this._relayout_id !== 0) GLib.Source.remove(this._relayout_id);
+        if (is_rebuild && this._relayout_id !== 0) {
+            GLib.Source.remove(this._relayout_id);
             this._relayout_id = 0;
         }
         if (this[key] !== 0) GLib.Source.remove(this[key]);
@@ -148,17 +157,12 @@ export class DesktopManager {
     _bind_signals() {
         const sub = (o, s, fn) => this.signals.push([o, o.connect(s, fn)]);
         for (const k of RESCAN_KEYS) sub(this.ext_settings, `changed::${k}`, () => this.scanner?.schedule_rescan(50));
-        for (const k of RELAYOUT_KEYS) {
-            sub(this.ext_settings, `changed::${k}`, () => this._schedule_ui(k === 'multi-monitor'));
-        }
+        for (const k of RELAYOUT_KEYS) sub(this.ext_settings, `changed::${k}`, () => this._schedule_ui(k === 'multi-monitor'));
         sub(this.ext_settings, 'changed::icon-positions', () => {
-            if (!this._suppress_pos_sync && this._relayout_id === 0 && this._rebuild_id === 0) {
-                this._sync_tile_positions();
-            }
+            if (!this._suppress_pos_sync && this._relayout_id === 0 && this._rebuild_id === 0) this._sync_tile_positions();
         });
-        for (const [obj, sig] of [[Main.layoutManager, 'monitors-changed'], [global.display, 'workareas-changed']]) {
-            sub(obj, sig, () => this._schedule_ui(true));
-        }
+        sub(Main.layoutManager, 'monitors-changed', () => this._schedule_ui(true));
+        sub(global.display, 'workareas-changed', () => this._schedule_ui(true));
         const theme_ctx = St.ThemeContext.get_for_stage(global.stage);
         sub(theme_ctx, 'changed', () => {
             if (this._loading_theme || !this.stylesheet_file) return;
@@ -177,6 +181,7 @@ export class DesktopManager {
     }
 
     _rebuild_canvases() {
+        this.selection?.end_marquee();
         Object.assign(this, { dragged_tile: null, dragged_entry: null, _hovered_drop_tile: null });
         rebuild_canvases(this.canvases, this.settings, {
             on_drag_over: (canvas, ext, tx, ty, mods) => {
@@ -184,40 +189,39 @@ export class DesktopManager {
                 const snapped = show_slot_preview(this.canvases, this.settings, canvas, tx, ty);
                 if (!ext) return;
                 prefetch_ext_dnd(this);
-                Object.assign(this, {
-                    ext_dnd_last_mods: mods,
-                    ext_hover_target: { kind: 'canvas', local_wa: canvas.local_wa, col: snapped.col, row: snapped.row },
-                });
+                Object.assign(this, { ext_dnd_last_mods: mods,
+                    ext_hover_target: { kind: 'canvas', local_wa: canvas.local_wa, col: snapped.col, row: snapped.row } });
             },
             on_accept_drop: (src, wa, tx, ty) => {
                 this._set_drop_hover_tile(null);
-                return move_tile_to_canvas_point(this.canvases, this.settings, this.entries, src, wa, tx, ty);
+                return move_tile_to_canvas_point(
+                    this.canvases, this.settings, this.entries, src, wa, tx, ty, this.selection?.selected_ids());
             },
-            on_clear_selection: () => this._select_tile(null),
+            on_clear_selection: () => this.selection?.clear(),
             on_bg_context_menu: (x, y) => this.context_menu?.open_for_background(x, y),
-            on_bg_primary_click: () => {
-                this._select_tile(null);
+            on_bg_primary_click: () => this.context_menu?.run_action('escape'),
+            on_marquee_begin: (c, x, y, add) => {
                 this.context_menu?.close();
+                this.selection?.begin_marquee(c, x, y, add);
             },
+            on_marquee_update: (x, y) => this.selection?.update_marquee(x, y),
+            on_marquee_end: () => this.selection?.end_marquee(),
+            on_shortcut: (act) => this.context_menu?.run_action(act),
         });
     }
 
-    _select_tile(target_tile) {
-        const [prev_id, next_id] = [this.selected_id, target_tile ? target_tile.entry.id : null];
-        if (prev_id === next_id) return;
-        this.selected_id = next_id;
-        for (const c of this.canvases) {
-            if (prev_id) c.tiles.get(prev_id)?.set_selected(false);
-            if (next_id) c.tiles.get(next_id)?.set_selected(true);
-        }
+    _select_tile(target_tile, keep_multi = false) {
+        const id = target_tile?.entry?.id || null;
+        if (!id) this.selection?.clear();
+        else if (!keep_multi || !this.selection?.has(id)) this.selection?.select_only(id);
     }
 
     _sync_tile_positions() {
         sync_all_canvases(this.canvases, this.entries, this.settings);
     }
 
-    _render_tiles() {
-        render_all_canvases(this.canvases, this.entries, this.settings, this.selected_id, this._tile_callbacks);
+    _render_tiles(focus_id = null) {
+        render_all_canvases(this.canvases, this.entries, this.settings, this.selection, this._tile_callbacks, focus_id);
     }
 
     destroy() {
@@ -227,6 +231,7 @@ export class DesktopManager {
         }
         if (this.drag_monitor) DND.removeDragMonitor(this.drag_monitor);
         disconnect_ext_key_sig(this);
+        this._unbind_clipboard?.();
         this.ext_dnd_cancellable?.cancel();
         this.transfer_cancellable?.cancel();
         for (const [obj, id] of this.signals) {
@@ -237,9 +242,7 @@ export class DesktopManager {
             }
         }
         this.signals.length = 0;
-        this.scanner?.destroy();
-        this.context_menu?.destroy();
-        this.settings?.destroy();
+        for (const k of ['scanner', 'context_menu', 'selection', 'settings']) this[k]?.destroy();
         clear_canvases(this.canvases);
         clear_launch_cache();
         this.unload_theme();

@@ -13,7 +13,7 @@ import { compute_cell_dimensions } from '../../core/ui/tile_style.js';
 import { hide_slot_previews } from './desktop_canvas.js';
 import { find_open_file_manager_target_at, read_external_dnd_uris } from './external_dnd.js';
 import { resolve_desktop_dir_path } from './files/desktop_entries.js';
-import { move_uri_to_target, move_uris_to_target } from './files/file_actions.js';
+import { move_uris_to_target } from './files/file_actions.js';
 
 function is_same_parent_dir(src_uri, target_dir_uri) {
     try {
@@ -71,9 +71,12 @@ function handle_monitor_drop(tiler, ev) {
     if (!fm_uri) return DND.DragDropResult.CONTINUE;
     const is_copy = Boolean(ev.clutterEvent.get_state() & Clutter.ModifierType.CONTROL_MASK);
     if (!is_copy && is_same_parent_dir(entry.uri, fm_uri)) return DND.DragDropResult.CONTINUE;
+    const sel = tiler.selection?.has(entry.id) ? tiler.selection.get_selected_entries() : [entry];
+    const uris = sel.filter((e) => e && !e.is_special && e.uri).map((e) => e.uri);
+    if (uris.length === 0) return DND.DragDropResult.CONTINUE;
     Object.assign(tiler, { dragged_entry: null, dragged_tile: null });
-    if (!move_uri_to_target(entry.uri, fm_uri, () => tiler.scanner?.schedule_rescan(60),
-        is_copy, tiler.transfer_cancellable)) return DND.DragDropResult.CONTINUE;
+    if (move_uris_to_target(uris, fm_uri, () => tiler.scanner?.schedule_rescan(60),
+        is_copy, tiler.transfer_cancellable).length === 0) return DND.DragDropResult.CONTINUE;
     tile.finish_external_drop(ev.clutterEvent.get_time());
     return DND.DragDropResult.SUCCESS;
 }

@@ -18,7 +18,7 @@ const DOUBLE_CLICK_MS = 400;
 export class DesktopIconTile {
     constructor(entry, settings, callbacks) {
         Object.assign(this, {
-            entry, settings, callbacks, selected: false, hovered: false, drop_hovered: false,
+            entry, settings, callbacks, selected: false, hovered: false, drop_hovered: false, is_cut: false,
             _dragging: false, last_click_us: 0, _drag_begin_sig: 0,
             _drag_end_sig: 0, _right_gesture: null, _draggable: null,
             _last_icon_px: 0, _last_actor_css: '', _last_label_key: '', _last_label_css: '',
@@ -74,7 +74,8 @@ export class DesktopIconTile {
             required_button: Clutter.BUTTON_SECONDARY, recognize_on_press: true,
         });
         this._right_gesture.connect('recognize', () => {
-            this.callbacks?.on_select?.(this);
+            this.actor.grab_key_focus();
+            this.callbacks?.on_select?.(this, true);
             const { x, y } = this._right_gesture.get_coords_abs();
             this.callbacks?.on_context_menu?.(this, x, y);
         });
@@ -85,7 +86,7 @@ export class DesktopIconTile {
         this._draggable = DND.makeDraggable(this.actor, { restoreOnSuccess: false, dragActorOpacity: 215 });
         this._drag_begin_sig = this._draggable.connect('drag-begin', () => {
             this._dragging = true;
-            this.callbacks?.on_select?.(this);
+            this.callbacks?.on_select?.(this, true);
             this.callbacks?.on_drag_begin?.(this);
         });
         this._drag_end_sig = this._draggable.connect('drag-end', () => {
@@ -133,7 +134,13 @@ export class DesktopIconTile {
     }
 
     _activate_primary() {
-        this.callbacks?.on_select?.(this);
+        this.actor.grab_key_focus();
+        const mods = Clutter.get_current_event()?.get_state?.() ?? global.get_pointer()[2];
+        if (mods & Clutter.ModifierType.CONTROL_MASK) {
+            this.callbacks?.on_toggle_select?.(this);
+            return;
+        }
+        this.callbacks?.on_select?.(this, false);
         if (this.settings.single_click_open()) {
             launch_desktop_entry(this.entry);
             return;
@@ -161,6 +168,13 @@ export class DesktopIconTile {
         this.sync_style();
     }
 
+    set_cut(is_cut) {
+        const next = Boolean(is_cut);
+        if (this.is_cut === next) return;
+        this.is_cut = next;
+        this.actor.opacity = next ? 140 : 255;
+    }
+
     set_drop_hover(dh) {
         const next = Boolean(dh);
         if (this.drop_hovered === next) return;
@@ -184,11 +198,9 @@ export class DesktopIconTile {
         if (this.emblem.visible !== show_emb) this.emblem.visible = show_emb;
         const bw = this.drop_hovered ? Math.max(2, this.settings.border_width()) : this.settings.border_width();
         const actor_css = build_tile_inline_style({
-            width: dims.width,
-            selected: this.selected || this.drop_hovered, hovered: this.hovered || this.drop_hovered,
-            show_border: this.settings.show_selection_border() || this.drop_hovered,
-            border_width: bw,
-            border_radius: this.settings.border_radius(), border_color: this.settings.border_color_rgba(),
+            width: dims.width, selected: this.selected || this.drop_hovered,
+            hovered: this.hovered || this.drop_hovered, show_border: this.settings.show_selection_border() || this.drop_hovered,
+            border_width: bw, border_radius: this.settings.border_radius(), border_color: this.settings.border_color_rgba(),
         });
         if (this._last_actor_css !== actor_css) {
             this._last_actor_css = actor_css;
