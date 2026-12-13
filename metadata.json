@@ -5,9 +5,9 @@
     "url": "https://github.com/studio2201/seabed",
     "settings-schema": "org.gnome.shell.extensions.seabed",
     "gettext-domain": "seabed@studio2201.github.io",
-    "version-name": "1.10.0",
+    "version-name": "1.10.1",
     "shell-version": [
         "51"
     ],
-    "version": 200
+    "version": 201
 }

@@ -44,8 +44,11 @@ function create_tracked_dialog(cancel) {
     return { dlg, dlg_cancel, is_dead: () => closed || dlg_cancel.is_cancelled() || Boolean(cancel?.is_cancelled()) };
 }
 
-function make_title_label(text) {
-    return new St.Label({ text, style: 'font-weight: 700; font-size: 1.15em; margin-bottom: 8px;' });
+function make_dialog_vbox(min_w, spacing, title) {
+    const style = `min-width: ${min_w}px; spacing: ${spacing}px;`;
+    const box = new St.BoxLayout({ orientation: Clutter.Orientation.VERTICAL, style });
+    box.add_child(new St.Label({ text: title, style: 'font-weight: 700; font-size: 1.15em; margin-bottom: 8px;' }));
+    return box;
 }
 
 function add_prop_row(box, key, value) {
@@ -73,11 +76,11 @@ function format_unix_mode(mode) {
 function compute_folder_stats(dir, dlg_cancel, is_dead, on_progress) {
     const stats = { count: 0, bytes: 0 };
     const queue = [dir];
-    const finish = () => {
-        if (!is_dead()) on_progress(stats.count, stats.bytes, true);
-    };
     const next_dir = () => {
-        if (is_dead() || queue.length === 0 || stats.count >= 16384) return finish();
+        if (is_dead() || queue.length === 0 || stats.count >= 16384) {
+            if (!is_dead()) on_progress(stats.count, stats.bytes, true);
+            return;
+        }
         const cur = queue.shift();
         cur.enumerate_children_async(
             'standard::name,standard::type,standard::size',
@@ -149,8 +152,7 @@ export function open_rename_dialog(entry, existing_names, cancel, on_renamed) {
     if (!entry || entry.is_special || !entry.uri) return null;
     const { dlg, dlg_cancel, is_dead } = create_tracked_dialog(cancel);
     const taken = existing_names instanceof Set ? existing_names : new Set(existing_names || []);
-    const box = new St.BoxLayout({ vertical: true, style: 'min-width: 340px; spacing: 8px;' });
-    box.add_child(make_title_label('Rename'));
+    const box = make_dialog_vbox(340, 8, 'Rename');
     const name_entry = new St.Entry({ text: entry.name, can_focus: true, x_expand: true });
     const err_lbl = new St.Label({ text: '', style: 'color: #e01b24; font-size: 0.9em;', visible: false });
     const is_err_dead = watch_actor_destroyed(err_lbl);
@@ -195,10 +197,9 @@ export function open_confirm_delete_dialog(entries, on_confirm) {
     const targets = (entries || []).filter((e) => e && !e.is_special && e.uri?.startsWith('file://'));
     if (targets.length === 0) return null;
     const { dlg } = create_tracked_dialog(null);
-    const box = new St.BoxLayout({ vertical: true, style: 'min-width: 340px; spacing: 8px;' });
     const title = targets.length === 1
         ? `Delete "${targets[0].name}" permanently?` : `Delete ${targets.length} items permanently?`;
-    box.add_child(make_title_label(title));
+    const box = make_dialog_vbox(340, 8, title);
     box.add_child(new St.Label({ text: 'This action cannot be undone. Selected items will be permanently deleted.',
         style: 'opacity: 210;' }));
     dlg.contentLayout.add_child(box);
@@ -215,8 +216,7 @@ export function open_confirm_delete_dialog(entries, on_confirm) {
 export function open_properties_dialog(entry, cancel) {
     if (!entry) return null;
     const { dlg, dlg_cancel, is_dead } = create_tracked_dialog(cancel);
-    const box = new St.BoxLayout({ vertical: true, style: 'min-width: 380px; spacing: 4px;' });
-    box.add_child(make_title_label('Properties'));
+    const box = make_dialog_vbox(380, 4, 'Properties');
     const kind_map = { folder: 'Folder', home: 'Home Folder', trash: 'Trash', volume: 'Volume' };
     const kind_txt = kind_map[entry.kind] || entry.kind || 'File';
     const is_dir = entry.kind === 'folder' || entry.kind === 'home';

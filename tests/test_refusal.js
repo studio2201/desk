@@ -125,7 +125,7 @@ function verify_boundaries_and_invariants() {
         'https://ubermetroid.github.io/tuition-not-coffee',
         'Derived from Desktop Icons NG', '_backgroundGroup', '[seabed] rescan-debounce',
         '"51"', '"settings-schema": "org.gnome.shell.extensions.seabed"',
-        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.10.0',
+        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.10.1',
         '"name": "Studio 2201: Seabed (Desktop Icons)"', 'Sync Color Across Suite', 'sync_color_across_suite',
         'this.unload_theme()', 'load_stylesheet(file)', 'Support &amp; Community',
         'Clutter.ClickGesture', 'should-handle-sequence', 'may-recognize', 'Clutter.EventPhase',
@@ -142,6 +142,7 @@ function verify_boundaries_and_invariants() {
     for (const req of reqs) assert(combined.includes(req), `Missing invariant: ${req}`);
     assert(!combined.includes('Rust installer') && !combined.includes('cargo install'), 'No Rust CLI reference');
     assert(!combined.includes('is_destroyed'), 'No nonexistent Clutter/St is_destroyed()');
+    assert(!/vertical\s*:/.test(combined), 'No GNOME <48 St.BoxLayout vertical property');
     for (const rel of ['shell/ui/settings/prefs_pages.js',
         'shell/ui/settings/appearance_page.js', 'shell/ui/settings/about_page.js']) {
         assert(!/new Gtk\.Label\(\{[^}]*&amp;/s.test(read_text(GLib.build_filenamev([REPO_ROOT, rel]))),
