@@ -19,7 +19,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Run Snip security gate
-        uses: studio2201/snip@v1
+        uses: studio2201/snip@v0.2.12
         with:
           path: '.'
           format: 'markdown'
