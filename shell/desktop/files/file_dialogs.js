@@ -130,7 +130,8 @@ function submit_rename_async(entry, trimmed, ctx) {
         });
         ctx.dlg.close();
     };
-    if (trimmed === entry.name) return finish(entry.id, null);
+    const cur_name = entry.path ? GLib.path_get_basename(entry.path) : entry.name;
+    if (trimmed === cur_name) return finish(entry.id, null);
     if (ctx.ok_btn) ctx.ok_btn.reactive = false;
     Gio.File.new_for_uri(entry.uri).set_display_name_async(trimmed, GLib.PRIORITY_DEFAULT, ctx.dlg_cancel, (f, res) => {
         if (ctx.is_dead()) return;
@@ -153,7 +154,8 @@ export function open_rename_dialog(entry, existing_names, cancel, on_renamed) {
     const { dlg, dlg_cancel, is_dead } = create_tracked_dialog(cancel);
     const taken = existing_names instanceof Set ? existing_names : new Set(existing_names || []);
     const box = make_dialog_vbox(340, 8, 'Rename');
-    const name_entry = new St.Entry({ text: entry.name, can_focus: true, x_expand: true });
+    const cur_name = entry.path ? GLib.path_get_basename(entry.path) : entry.name;
+    const name_entry = new St.Entry({ text: cur_name, can_focus: true, x_expand: true });
     const err_lbl = new St.Label({ text: '', style: 'color: #e01b24; font-size: 0.9em;', visible: false });
     const is_err_dead = watch_actor_destroyed(err_lbl);
     box.add_child(name_entry);
@@ -165,7 +167,7 @@ export function open_rename_dialog(entry, existing_names, cancel, on_renamed) {
         const trimmed = raw.trim();
         let err = '';
         if (!validate_rename(raw)) err = 'Name cannot be empty, ".", "..", or contain "/".';
-        else if (trimmed !== entry.name && taken.has(trimmed)) err = 'An item with this name already exists.';
+        else if (trimmed !== cur_name && taken.has(trimmed)) err = 'An item with this name already exists.';
         err_lbl.text = err;
         err_lbl.visible = err.length > 0;
         const ok = err.length === 0;

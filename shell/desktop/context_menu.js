@@ -80,7 +80,8 @@ export class DesktopContextMenu {
         if (action === 'rename') {
             const target = active.length === 1 && !active[0].is_special ? active[0] : null;
             if (!target) return false;
-            const names = new Set((this._get_entries?.() || []).filter((e) => !e.is_special).map((e) => e.name));
+            const base_of = (e) => (e.path ? e.path.split('/').pop() : e.name);
+            const names = new Set((this._get_entries?.() || []).filter((e) => !e.is_special).map(base_of));
             open_rename_dialog(target, names, this.cancel, (oid, nid) => this._migrate_renamed_slot(oid, nid));
             return true;
         }
