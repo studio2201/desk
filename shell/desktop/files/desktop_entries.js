@@ -189,7 +189,7 @@ export function parse_desktop_launcher(entry, path, mtime = null) {
                     const keys = new Set(kf.get_keys(grp)[0]);
                     const dtype = keys.has('Type') ? kf.get_string(grp, 'Type').trim() : '';
                     const url = keys.has('URL') ? kf.get_string(grp, 'URL').trim() : '';
-                    if (dtype === 'Link' && url) {
+                    if (dtype === 'Link' && /^(https?|mailto|file|smb|sftp|ftp):/i.test(url)) {
                         parsed_url = url;
                         try {
                             parsed_name = kf.get_locale_string(grp, 'Name', null) || null;
