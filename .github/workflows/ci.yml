@@ -117,8 +117,10 @@ jobs:
           TAG="${GITHUB_REF#refs/tags/}"
           ZIP=$(ls dist/*.shell-extension.zip | head -n 1)
           NAME=$(jq -r '.name' metadata.json)
+          (cd dist && sha256sum "$(basename "$ZIP")" > "$(basename "$ZIP").sha256")
+          SHA="${ZIP}.sha256"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$ZIP" --clobber
+            gh release upload "$TAG" "$ZIP" "$SHA" --clobber
           else
-            gh release create "$TAG" "$ZIP" --title "${TAG} — ${NAME}" --generate-notes
+            gh release create "$TAG" "$ZIP" "$SHA" --title "${TAG} — ${NAME}" --generate-notes
           fi
