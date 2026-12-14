@@ -25,7 +25,7 @@ function is_same_parent_dir(src_uri, target_dir_uri) {
     }
 }
 
-function is_seabed_actor(tiler, actor) {
+function is_desk_actor(tiler, actor) {
     for (let cur = actor; cur; cur = cur.get_parent()) {
         if (cur._delegate?.set_drop_hover || tiler.canvases.some((c) => c.actor === cur)) return cur;
     }
@@ -33,7 +33,7 @@ function is_seabed_actor(tiler, actor) {
 }
 
 function sync_hover_for_monitor(tiler, target_actor) {
-    const hit = is_seabed_actor(tiler, target_actor);
+    const hit = is_desk_actor(tiler, target_actor);
     if (hit) {
         const tile = hit._delegate?.set_drop_hover ? hit._delegate : null;
         if (tiler._hovered_drop_tile && tiler._hovered_drop_tile !== tile) tiler._set_drop_hover_tile(null);
@@ -197,7 +197,7 @@ function complete_external_drop(tiler) {
         Clutter.ModifierType.BUTTON2_MASK | Clutter.ModifierType.BUTTON3_MASK;
     const hit = !cancelled && target && !Main.overview.visible && (mods & btn_mask) === 0
         ? global.stage.get_actor_at_pos(Clutter.PickMode.REACTIVE, px, py) : null;
-    if (!is_seabed_actor(tiler, hit)) {
+    if (!is_desk_actor(tiler, hit)) {
         cancel_ext_dnd_read(tiler);
         return;
     }

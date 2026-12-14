@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Native GNOME Shell PopupMenu and action dispatcher for Seabed desktop icons and background actions.
+// Native GNOME Shell PopupMenu and action dispatcher for Desk desktop icons and background actions.
 
 import Gio from 'gi://Gio';
 import St from 'gi://St';
@@ -116,12 +116,12 @@ export class DesktopContextMenu {
                         m.unmount_with_operation_finish(res);
                     } catch (err) {
                         if (this.cancel?.is_cancelled()) return;
-                        console.warn(`[seabed] Failed to unmount ${entry.name}: ${err.message}`);
+                        console.warn(`[desk] Failed to unmount ${entry.name}: ${err.message}`);
                     }
                     if (!this.cancel?.is_cancelled()) this.on_refresh?.();
                 });
             } catch (err) {
-                console.warn(`[seabed] Failed to start unmount for ${entry.name}: ${err.message}`);
+                console.warn(`[desk] Failed to start unmount for ${entry.name}: ${err.message}`);
             }
         });
     }
@@ -216,11 +216,11 @@ export class DesktopContextMenu {
 
     _append_common_footer() {
         this._add_item('Refresh Desktop Icons', () => this.on_refresh?.());
-        this._add_item('Seabed Settings & About…', () => {
+        this._add_item('Desk Settings & About…', () => {
             try {
                 this.ext.openPreferences();
             } catch (err) {
-                console.warn(`[seabed] Failed to open Seabed preferences: ${err.message}`);
+                console.warn(`[desk] Failed to open Desk preferences: ${err.message}`);
             }
         });
     }

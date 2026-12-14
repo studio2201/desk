@@ -31,7 +31,7 @@ function watch_actor_destroyed(actor) {
 }
 
 function create_tracked_dialog(cancel) {
-    const dlg = new ModalDialog.ModalDialog({ styleClass: 'seabed-modal-dialog', destroyOnClose: true });
+    const dlg = new ModalDialog.ModalDialog({ styleClass: 'desk-modal-dialog', destroyOnClose: true });
     const dlg_cancel = new Gio.Cancellable();
     let closed = false;
     _active_dialogs.add(dlg);

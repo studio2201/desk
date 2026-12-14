@@ -32,14 +32,14 @@ export function refresh_file_manager_cache(cache) {
                 } catch (err) {
                     cache.win_map = {};
                     if (!is_fm_absent(err)) {
-                        console.warn(`[seabed] FileManager1 GetAll failed: ${err.message}`);
+                        console.warn(`[desk] FileManager1 GetAll failed: ${err.message}`);
                     }
                 }
             },
         );
     } catch (err) {
         cache.win_map = {};
-        console.warn(`[seabed] Failed to query FileManager1 properties: ${err.message}`);
+        console.warn(`[desk] Failed to query FileManager1 properties: ${err.message}`);
     }
 }
 
@@ -82,14 +82,14 @@ function transfer_selection_dnd(on_uris, finish_bytes, cancel) {
                 finish_bytes(out.steal_as_bytes());
             } catch (err) {
                 if (!cancel?.is_cancelled()) {
-                    console.warn(`[seabed] DND selection transfer failed: ${err.message}`);
+                    console.warn(`[desk] DND selection transfer failed: ${err.message}`);
                     on_uris([]);
                 }
             }
         });
     } catch (err) {
         if (!cancel?.is_cancelled()) {
-            console.warn(`[seabed] Failed to initiate DND selection transfer: ${err.message}`);
+            console.warn(`[desk] Failed to initiate DND selection transfer: ${err.message}`);
             on_uris([]);
         }
     }
@@ -117,7 +117,7 @@ export function read_external_dnd_uris(src_snapshot, on_uris, cancel = null) {
                     inp = s.read_finish(res);
                 } catch (err) {
                     if (!cancel?.is_cancelled()) {
-                        console.debug(`[seabed] DND snapshot read_finish fallback: ${err.message}`);
+                        console.debug(`[desk] DND snapshot read_finish fallback: ${err.message}`);
                         try_transfer();
                     }
                     return;
@@ -130,7 +130,7 @@ export function read_external_dnd_uris(src_snapshot, on_uris, cancel = null) {
                         finish_bytes(o.steal_as_bytes());
                     } catch (err) {
                         if (!cancel?.is_cancelled()) {
-                            console.debug(`[seabed] DND snapshot splice_finish fallback: ${err.message}`);
+                            console.debug(`[desk] DND snapshot splice_finish fallback: ${err.message}`);
                             try_transfer();
                         }
                     }
@@ -139,7 +139,7 @@ export function read_external_dnd_uris(src_snapshot, on_uris, cancel = null) {
             return;
         }
     } catch (err) {
-        console.warn(`[seabed] DND source snapshot read failed: ${err.message}`);
+        console.warn(`[desk] DND source snapshot read failed: ${err.message}`);
     }
     try_transfer();
 }

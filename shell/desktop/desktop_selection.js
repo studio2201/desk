@@ -120,7 +120,7 @@ export class DesktopSelection {
         const bdr = `rgba(${rgba.red}, ${rgba.green}, ${rgba.blue}, ${Math.max(0.75, rgba.alpha)})`;
         const fill = `rgba(${rgba.red}, ${rgba.green}, ${rgba.blue}, 0.18)`;
         const actor = new St.Widget({
-            style_class: 'seabed-marquee',
+            style_class: 'desk-marquee',
             reactive: false,
             visible: false,
             style: `border: 1px solid ${bdr}; background-color: ${fill}; border-radius: 4px;`,

@@ -12,25 +12,25 @@ const RGBA_RX = new RegExp(
 );
 
 export const SUITE_COLOR_TARGETS = Object.freeze([
-    Object.freeze(['coral@studio2201.github.io', 'org.gnome.shell.extensions.coral', 'border-color-rgba']),
-    Object.freeze(['kelp@studio2201.github.io', 'org.gnome.shell.extensions.kelp', 'hint-color-rgba']),
-    Object.freeze(['reef@studio2201.github.io', 'org.gnome.shell.extensions.reef', 'border-color-rgba']),
-    Object.freeze(['seabed@studio2201.github.io', 'org.gnome.shell.extensions.seabed', 'border-color-rgba']),
-    Object.freeze(['shoal@studio2201.github.io', 'org.gnome.shell.extensions.shoal', 'attention-color-rgba']),
+    Object.freeze(['grid@studio2201.github.io', 'org.gnome.shell.extensions.grid', 'border-color-rgba']),
+    Object.freeze(['tile@studio2201.github.io', 'org.gnome.shell.extensions.tile', 'hint-color-rgba']),
+    Object.freeze(['dock@studio2201.github.io', 'org.gnome.shell.extensions.dock', 'border-color-rgba']),
+    Object.freeze(['desk@studio2201.github.io', 'org.gnome.shell.extensions.desk', 'border-color-rgba']),
+    Object.freeze(['tray@studio2201.github.io', 'org.gnome.shell.extensions.tray', 'attention-color-rgba']),
 ]);
 
 export const SUITE_GEOMETRY_TARGETS = Object.freeze([
     Object.freeze([
-        'coral@studio2201.github.io', 'org.gnome.shell.extensions.coral', 'border-width', 'border-radius',
+        'grid@studio2201.github.io', 'org.gnome.shell.extensions.grid', 'border-width', 'border-radius',
     ]),
     Object.freeze([
-        'kelp@studio2201.github.io', 'org.gnome.shell.extensions.kelp', 'active-hint-size', 'active-hint-border-radius',
+        'tile@studio2201.github.io', 'org.gnome.shell.extensions.tile', 'active-hint-size', 'active-hint-border-radius',
     ]),
     Object.freeze([
-        'reef@studio2201.github.io', 'org.gnome.shell.extensions.reef', 'border-width', 'border-radius',
+        'dock@studio2201.github.io', 'org.gnome.shell.extensions.dock', 'border-width', 'border-radius',
     ]),
     Object.freeze([
-        'seabed@studio2201.github.io', 'org.gnome.shell.extensions.seabed', 'border-width', 'border-radius',
+        'desk@studio2201.github.io', 'org.gnome.shell.extensions.desk', 'border-width', 'border-radius',
     ]),
 ]);
 

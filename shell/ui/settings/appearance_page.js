@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Libadwaita Appearance & Borders page for Seabed icon labels and accent border styling.
+// Libadwaita Appearance & Borders page for Desk icon labels and accent border styling.
 
 import Adw from 'gi://Adw';
 import GLib from 'gi://GLib';
@@ -12,9 +12,9 @@ import {
 
 export const BORDER_PRESETS = Object.freeze([
     ['Gruvbox Amber', 'rgb(251,184,108)'],
-    ['Kelp Emerald', 'rgb(46,194,126)'],
+    ['Tile Emerald', 'rgb(46,194,126)'],
     ['Ocean Cyan', 'rgb(106,215,225)'],
-    ['Coral Red', 'rgb(255,0,0)'],
+    ['Grid Red', 'rgb(255,0,0)'],
 ]);
 
 function match_border_preset(color) {
@@ -49,7 +49,7 @@ function build_border_switch_row(settings) {
 function build_border_color_row(settings) {
     const row = new Adw.ActionRow({
         title: 'Accent Border Color',
-        subtitle: 'Pick a custom RGBA color or select a 1-click Kelp/Reef preset below',
+        subtitle: 'Pick a custom RGBA color or select a 1-click Tile/Dock preset below',
     });
     const rgba = new Gdk.RGBA();
     if (!rgba.parse(settings.border_color_rgba())) rgba.parse('rgb(255,0,0)');
@@ -66,7 +66,7 @@ function build_preset_row(settings, color_button) {
     const init_idx = match_border_preset(settings.border_color_rgba());
     const combo = make_combo_row(
         'Quick Color Presets',
-        'One-click color presets matching Kelp and Reef accent borders',
+        'One-click color presets matching Tile and Dock accent borders',
         preset_labels,
         init_idx >= 0 ? init_idx : BORDER_PRESETS.length,
         (idx) => {
@@ -113,17 +113,17 @@ function build_suite_sync_rows(ext_settings, settings, cleanups = null) {
     const clear_list = [];
     const color_row = make_suite_sync_row(
         'Sync Color Across Suite',
-        'Apply this accent border color to all installed Studio 2201 extensions (Coral, Kelp, Reef, Seabed, Shoal)',
+        'Apply this accent border color to all installed Studio 2201 extensions (Grid, Tile, Dock, Desk, Tray)',
         'Sync Suite Color',
-        '[seabed] suite-sync-reset',
+        '[desk] suite-sync-reset',
         () => sync_color_across_suite(settings.border_color_rgba()),
         clear_list,
     );
     const geom_row = make_suite_sync_row(
         'Sync Border Geometry',
-        'Apply border width and corner radius across Studio 2201 extensions (Coral, Kelp, Reef, Seabed)',
+        'Apply border width and corner radius across Studio 2201 extensions (Grid, Tile, Dock, Desk)',
         'Sync Border Geometry',
-        '[seabed] suite-geom-reset',
+        '[desk] suite-geom-reset',
         () => sync_geometry_across_suite(ext_settings.get_uint('border-width'), ext_settings.get_uint('border-radius')),
         clear_list,
     );
@@ -171,7 +171,7 @@ export function build_appearance_page(ext_settings, settings, signals, cleanups 
 
     const borders = new Adw.PreferencesGroup({
         title: 'Selection &amp; Hover Accent Borders',
-        description: 'Match desktop icon selection rings with Kelp active windows and Reef dock borders',
+        description: 'Match desktop icon selection rings with Tile active windows and Dock dock borders',
     });
     const show = build_border_switch_row(settings);
     const color = build_border_color_row(settings);

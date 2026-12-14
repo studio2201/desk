@@ -1,6 +1,6 @@
 # Makefile - assemble, pack, verify and install the extension.
-UUID    := seabed@studio2201.github.io
-NAME    := seabed
+UUID    := desk@studio2201.github.io
+NAME    := desk
 DIST    := dist
 EXTDIR  := $(HOME)/.local/share/gnome-shell/extensions/$(UUID)
 SCHEMA  := schemas/org.gnome.shell.extensions.$(NAME).gschema.xml
@@ -26,7 +26,7 @@ test:
 	@gjs -m tests/test_functional.js
 	@gjs -m tests/test_refusal.js
 verify: test
-	@harbor verify $(NAME)
+	@rig verify $(NAME)
 install: pack
 	@rm -rf $(EXTDIR) && mkdir -p $(EXTDIR)
 	@unzip -o -q $(DIST)/$(UUID).shell-extension.zip -d $(EXTDIR)

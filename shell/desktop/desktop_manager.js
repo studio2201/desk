@@ -151,7 +151,7 @@ export class DesktopManager {
             this._render_tiles();
             return GLib.SOURCE_REMOVE;
         });
-        GLib.Source.set_name_by_id(this[key], is_rebuild ? '[seabed] rebuild-debounce' : '[seabed] relayout-coalesce');
+        GLib.Source.set_name_by_id(this[key], is_rebuild ? '[desk] rebuild-debounce' : '[desk] relayout-coalesce');
     }
 
     _bind_signals() {
@@ -238,7 +238,7 @@ export class DesktopManager {
             try {
                 obj.disconnect(id);
             } catch (err) {
-                console.warn(`[seabed] disconnect ${id}: ${err.message}`);
+                console.warn(`[desk] disconnect ${id}: ${err.message}`);
             }
         }
         this.signals.length = 0;

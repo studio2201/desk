@@ -1,8 +1,8 @@
-# AGENTS.md — Seabed Architectural Invariants & Engineering Standards
+# AGENTS.md — Desk Architectural Invariants & Engineering Standards
 
 ## 1. Global Engineering Philosophy
 
-Seabed (`seabed@studio2201.github.io`) is built on four uncompromising engineering pillars:
+Desk (`desk@studio2201.github.io`) is built on four uncompromising engineering pillars:
 
 1. **Linus Torvalds' "Good Taste"**: Eliminate special-case branching through clean data representation (immutable frozen enums, normalized desktop entry records, and pure grid-slot / tile-style calculators).
 2. **UNIX Philosophy**: Each module ("page") does one thing well, composes cleanly via explicit ES2022 imports, and avoids hidden global state.
@@ -16,7 +16,7 @@ Seabed (`seabed@studio2201.github.io`) is built on four uncompromising engineeri
 
 ---
 
-## 2. The Page Rule & Directory Density (Enforced by `harbor verify` and `tests/test_refusal.js`)
+## 2. The Page Rule & Directory Density (Enforced by `rig verify` and `tests/test_refusal.js`)
 
 - **File Line Bounds**: Every `.js` source file in the repository (`core/`, `shell/`, `tests/`) **must** be between **16 and 256 lines** (`16..=256`), and every line **must** be at most **128 characters** (`<= 128`).
 - **Directory Density**: Every directory in the repository (`root`, `core/`, `shell/`, `tests/`, and all subdirectories) **must** contain **at most 8 visible entries** (`<= 8`).
@@ -45,8 +45,8 @@ The repository holds **23 JS pages**: 2 in `tests/`, 4 in `core/`, and 17 in `sh
 
 ### GNOME Shell Extension (`core/` and `shell/` — 21 JS pages across 2 domain trees)
 - **Root Entrypoints**:
-  - [`shell/extension.js`](shell/extension.js): `SeabedExtension extends Extension` EGO lifecycle entrypoint.
-  - [`shell/prefs.js`](shell/prefs.js): `SeabedPreferences extends ExtensionPreferences` 4-tab GTK4 / Libadwaita preferences UI.
+  - [`shell/extension.js`](shell/extension.js): `DeskExtension extends Extension` EGO lifecycle entrypoint.
+  - [`shell/prefs.js`](shell/prefs.js): `DeskPreferences extends ExtensionPreferences` 4-tab GTK4 / Libadwaita preferences UI.
 - **Native Compositor Desktop Engine (`shell/desktop/` — 6 pages, `shell/desktop/files/` — 4 pages, `core/desktop/` — 2 pages)**:
   - [`desktop_manager.js`](shell/desktop/desktop_manager.js): `DesktopManager` lifecycle, settings bindings, tile rendering, and stylesheet manager.
   - [`desktop_canvas.js`](shell/desktop/desktop_canvas.js): Multi-monitor `Main.layoutManager._backgroundGroup` canvas builder, workarea resolver, gestures, and drop-slot previews.
@@ -59,7 +59,7 @@ The repository holds **23 JS pages**: 2 in `tests/`, 4 in `core/`, and 17 in `sh
   - [`file_actions.js`](shell/desktop/files/file_actions.js): Pure async GIO and `FileOperations2` D-Bus file mutation operations.
   - [`desktop_launch.js`](shell/desktop/files/desktop_launch.js): GI-only leaf for launching desktop entries, URIs, GNOME Settings panels, and terminal windows.
   - [`icon_tile.js`](shell/desktop/icon_tile.js): `St.Button` desktop icon tile actor with symlink emblem, hover/selection accent border, single/double-click activation, and right-click dispatch.
-  - [`context_menu.js`](shell/desktop/context_menu.js): Native GNOME Shell `PopupMenu` for desktop background and icon right-click actions (`Open in Files`, `Open in Terminal`, `Move to Trash`, `Empty Trash`, `Unmount`, `New Folder on Desktop`, `Sort Desktop By`, `Seabed Settings & About…`).
+  - [`context_menu.js`](shell/desktop/context_menu.js): Native GNOME Shell `PopupMenu` for desktop background and icon right-click actions (`Open in Files`, `Open in Terminal`, `Move to Trash`, `Empty Trash`, `Unmount`, `New Folder on Desktop`, `Sort Desktop By`, `Desk Settings & About…`).
 - **UI, Styling & Settings (`shell/ui/` — 5 JS pages + stylesheet, `core/ui/` — 2 JS pages)**:
   - [`tile_style.js`](core/ui/tile_style.js), [`stylesheet.css`](shell/ui/stylesheet.css)
   - `shell/ui/settings/`: [`color.js`](shell/ui/settings/color.js), [`prefs_rows.js`](shell/ui/settings/prefs_rows.js) (shared Adw row builders), [`appearance_page.js`](shell/ui/settings/appearance_page.js) (Appearance & Borders page), [`about_page.js`](shell/ui/settings/about_page.js) (About & Support page), [`prefs_pages.js`](shell/ui/settings/prefs_pages.js) (public preference API surface)

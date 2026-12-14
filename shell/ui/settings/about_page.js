@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Libadwaita About & Support page for Seabed release details, license, and community links.
+// Libadwaita About & Support page for Desk release details, license, and community links.
 
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
@@ -20,7 +20,7 @@ function add_link_row(group, title, subtitle, button_label, url, fallback_url = 
                 if (fallback_url) {
                     new Gtk.UriLauncher({ uri: fallback_url }).launch(win, null, null);
                 } else {
-                    console.warn(`[seabed] Failed to launch URI ${url}: ${err.message}`);
+                    console.warn(`[desk] Failed to launch URI ${url}: ${err.message}`);
                 }
             }
         });
@@ -33,16 +33,16 @@ function add_link_row(group, title, subtitle, button_label, url, fallback_url = 
 function build_support_group() {
     const support_group = new Adw.PreferencesGroup({
         title: 'Support &amp; Community',
-        description: 'If Seabed improves your daily workflow alongside Kelp, Reef, and Shoal, starring the ' +
+        description: 'If Desk improves your daily workflow alongside Tile, Dock, and Tray, starring the ' +
             'repository or sponsoring development helps keep GNOME 51 support fast and rock-solid.',
     });
 
     add_link_row(
         support_group,
-        'Star Seabed on GitHub',
-        'Star studio2201/seabed to help other GNOME &amp; Linux users discover Seabed',
+        'Star Desk on GitHub',
+        'Star studio2201/desk to help other GNOME &amp; Linux users discover Desk',
         'Star on GitHub',
-        'https://github.com/studio2201/seabed',
+        'https://github.com/studio2201/desk',
     );
     add_link_row(
         support_group,
@@ -50,21 +50,21 @@ function build_support_group() {
         "Skip the coffee — 100% of sponsorships go toward my daughter's college &amp; future fund",
         'Tuition, Not Coffee',
         'https://ubermetroid.github.io/tuition-not-coffee',
-        'https://github.com/studio2201/seabed',
+        'https://github.com/studio2201/desk',
     );
     add_link_row(
         support_group,
         'Project Website &amp; Documentation',
-        'Explore the Seabed feature guide, Kelp + Reef + Shoal overview, and configuration reference',
+        'Explore the Desk feature guide, Tile + Dock + Tray overview, and configuration reference',
         'Open Website',
-        'https://studio2201.github.io/seabed/',
+        'https://studio2201.github.io/desk/',
     );
     add_link_row(
         support_group,
         'Report an Issue or Request a Feature',
         'Found a bug or have a feature request? Open an issue on GitHub',
         'Report Issue',
-        'https://github.com/studio2201/seabed/issues',
+        'https://github.com/studio2201/desk/issues',
     );
     return support_group;
 }
@@ -76,13 +76,13 @@ export function build_about_page(version_name = 'v1.10.1') {
     });
 
     const header_group = new Adw.PreferencesGroup({
-        title: 'Seabed — Wayland-Native Desktop Icons for GNOME 51',
+        title: 'Desk — Wayland-Native Desktop Icons for GNOME 51',
         description: 'Zero-subprocess desktop icon grid rendering ~/Desktop files, Home, Trash, and mounted drives ' +
-            'natively inside the compositor background layer alongside Kelp, Reef, and Shoal.',
+            'natively inside the compositor background layer alongside Tile, Dock, and Tray.',
     });
 
     const ver_row = new Adw.ActionRow({
-        title: 'Seabed Release Version',
+        title: 'Desk Release Version',
         subtitle: 'Zero-subprocess, zero-telemetry Wayland desktop icons extension for GNOME Shell',
     });
     const clean_ver = String(version_name || '1.10.1').replace(/^v/, '');

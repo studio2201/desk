@@ -29,11 +29,11 @@ export class DesktopIconTile {
 
     _build_actor(entry) {
         this.actor = new St.Button({
-            style_class: 'seabed-icon-tile', reactive: true, can_focus: true,
+            style_class: 'desk-icon-tile', reactive: true, can_focus: true,
             track_hover: true, button_mask: St.ButtonMask.PRIMARY,
         });
         const vbox = new St.BoxLayout({
-            style_class: 'seabed-icon-box', orientation: Clutter.Orientation.VERTICAL,
+            style_class: 'desk-icon-box', orientation: Clutter.Orientation.VERTICAL,
             x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.START,
         });
         this.icon_stack = new St.Widget({ layout_manager: new Clutter.BinLayout(), x_align: Clutter.ActorAlign.CENTER });
@@ -42,14 +42,14 @@ export class DesktopIconTile {
             gicon: entry.gicon, icon_size: dims.icon_px, x_align: Clutter.ActorAlign.CENTER, y_align: Clutter.ActorAlign.CENTER,
         });
         this.emblem = new St.Icon({
-            icon_name: 'emblem-symbolic-link', style_class: 'seabed-emblem-badge',
+            icon_name: 'emblem-symbolic-link', style_class: 'desk-emblem-badge',
             icon_size: Math.max(12, Math.round(dims.icon_px * 0.32)),
             x_align: Clutter.ActorAlign.END, y_align: Clutter.ActorAlign.END,
         });
         this.icon_stack.add_child(this.icon);
         this.icon_stack.add_child(this.emblem);
         vbox.add_child(this.icon_stack);
-        this.label = new St.Label({ text: entry.name, style_class: 'seabed-icon-label', x_align: Clutter.ActorAlign.CENTER });
+        this.label = new St.Label({ text: entry.name, style_class: 'desk-icon-label', x_align: Clutter.ActorAlign.CENTER });
         const ct = this.label.clutter_text;
         if (ct) {
             ct.set_line_wrap(true);
@@ -234,7 +234,7 @@ export class DesktopIconTile {
                     d._dragComplete();
                     if (drag_actor && drag_actor !== this.actor) drag_actor.destroy();
                 } catch (err) {
-                    console.warn(`[seabed] Failed to cancel tile drag on destroy: ${err.message}`);
+                    console.warn(`[desk] Failed to cancel tile drag on destroy: ${err.message}`);
                 }
             }
             Object.assign(this, { _drag_begin_sig: 0, _drag_end_sig: 0, _draggable: null });

@@ -44,7 +44,7 @@ function make_launch_ctx() {
     try {
         return global.create_app_launch_context(0, -1);
     } catch (err) {
-        console.warn(`[seabed] Failed to create app launch context: ${err.message}`);
+        console.warn(`[desk] Failed to create app launch context: ${err.message}`);
         return null;
     }
 }
@@ -56,7 +56,7 @@ export function open_uri_with_ctx(uri) {
         try {
             Gio.AppInfo.launch_default_for_uri_finish(res);
         } catch (err) {
-            console.warn(`[seabed] Failed to open URI ${uri}: ${err.message}`);
+            console.warn(`[desk] Failed to open URI ${uri}: ${err.message}`);
         }
     });
 }
@@ -72,7 +72,7 @@ export function launch_desktop_entry(entry) {
         try {
             GioUnix.DesktopAppInfo.new_from_filename(entry.path)?.launch([], make_launch_ctx());
         } catch (err) {
-            console.warn(`[seabed] Failed to launch desktop entry ${entry.path}: ${err.message}`);
+            console.warn(`[desk] Failed to launch desktop entry ${entry.path}: ${err.message}`);
         }
         return;
     }
@@ -88,7 +88,7 @@ export function set_desktop_file_trusted(path, on_done, cancel = null) {
             mode = f.query_info_finish(res).get_attribute_uint32('unix::mode') | 0o100;
         } catch (err) {
             if (cancel?.is_cancelled() || err?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) return;
-            console.warn(`[seabed] Failed to query mode for ${path}, defaulting to 0744: ${err.message}`);
+            console.warn(`[desk] Failed to query mode for ${path}, defaulting to 0744: ${err.message}`);
         }
         const info = new Gio.FileInfo();
         info.set_attribute_string('metadata::trusted', 'true');
@@ -98,7 +98,7 @@ export function set_desktop_file_trusted(path, on_done, cancel = null) {
                 f.set_attributes_finish(sres);
             } catch (err) {
                 if (cancel?.is_cancelled() || err?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) return;
-                console.warn(`[seabed] Failed to mark ${path} as trusted: ${err.message}`);
+                console.warn(`[desk] Failed to mark ${path} as trusted: ${err.message}`);
             }
             if (!cancel?.is_cancelled()) on_done?.();
         });
@@ -128,11 +128,11 @@ export function launch_settings_panel(panel_id) {
             try {
                 conn.call_finish(res);
             } catch (err) {
-                console.warn(`[seabed] Settings D-Bus launch failed for ${panel_id}: ${err.message}`);
+                console.warn(`[desk] Settings D-Bus launch failed for ${panel_id}: ${err.message}`);
                 try {
                     app?.launch([], ctx);
                 } catch (fallback_err) {
-                    console.warn(`[seabed] Failed to launch GNOME Settings fallback: ${fallback_err.message}`);
+                    console.warn(`[desk] Failed to launch GNOME Settings fallback: ${fallback_err.message}`);
                 }
             }
         },
@@ -157,7 +157,7 @@ export function launch_terminal_app(id, app, dir_path, on_unavailable) {
                 try {
                     conn.call_finish(res);
                 } catch (err) {
-                    console.warn(`[seabed] Terminal D-Bus launch failed for ${id}: ${err.message}`);
+                    console.warn(`[desk] Terminal D-Bus launch failed for ${id}: ${err.message}`);
                     if (is_dbus_unavailable_error(err)) on_unavailable?.();
                 }
             },
@@ -175,7 +175,7 @@ export function launch_terminal_app(id, app, dir_path, on_unavailable) {
             return;
         }
     } catch (err) {
-        console.warn(`[seabed] Terminal launch failed for ${id}: ${err.message}`);
+        console.warn(`[desk] Terminal launch failed for ${id}: ${err.message}`);
     }
     on_unavailable?.();
 }
@@ -186,7 +186,7 @@ function resolve_terminal_app(id) {
     try {
         app = GioUnix.DesktopAppInfo.new(id);
     } catch (err) {
-        console.warn(`[seabed] Failed to inspect terminal ${id}: ${err.message}`);
+        console.warn(`[desk] Failed to inspect terminal ${id}: ${err.message}`);
     }
     _terminal_cache.set(id, app);
     return app;

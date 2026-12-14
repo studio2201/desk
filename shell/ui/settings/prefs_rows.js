@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Reusable Libadwaita preference row builders shared by the Seabed preference pages.
+// Reusable Libadwaita preference row builders shared by the Desk preference pages.
 
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';

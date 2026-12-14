@@ -43,26 +43,26 @@ jobs:
         run: |
           mkdir -p dist
           make pack
-          unzip -l dist/seabed@studio2201.github.io.shell-extension.zip
+          unzip -l dist/desk@studio2201.github.io.shell-extension.zip
 
       - name: Run shexli EGO static review analyzer (0 errors, 0 warnings)
         run: |
-          pipx run shexli dist/seabed@studio2201.github.io.shell-extension.zip
+          pipx run shexli dist/desk@studio2201.github.io.shell-extension.zip
 
       - name: Official EGO Review Gate (Metadata, Zip Audit, & gnome-extensions install)
         run: |
           set -euo pipefail
-          ZIP="dist/seabed@studio2201.github.io.shell-extension.zip"
+          ZIP="dist/desk@studio2201.github.io.shell-extension.zip"
 
           echo "==> 1. Validating metadata.json required EGO fields..."
-          jq -e '.uuid == "seabed@studio2201.github.io" and .name == "Studio 2201: Seabed (Desktop Icons)" and (.["shell-version"] | length >= 1) and .["settings-schema"] == "org.gnome.shell.extensions.seabed"' metadata.json >/dev/null
+          jq -e '.uuid == "desk@studio2201.github.io" and .name == "Studio 2201: Desk (Desktop Icons)" and (.["shell-version"] | length >= 1) and .["settings-schema"] == "org.gnome.shell.extensions.desk"' metadata.json >/dev/null
 
           echo "==> 2. Auditing .shell-extension.zip for EGO forbidden files..."
           CONTENTS="$(unzip -Z1 "$ZIP")"
           echo "$CONTENTS" | grep -qx "extension.js"
           echo "$CONTENTS" | grep -qx "prefs.js"
           echo "$CONTENTS" | grep -qx "metadata.json"
-          echo "$CONTENTS" | grep -qx "schemas/org.gnome.shell.extensions.seabed.gschema.xml"
+          echo "$CONTENTS" | grep -qx "schemas/org.gnome.shell.extensions.desk.gschema.xml"
           if echo "$CONTENTS" | grep -E '(gschemas\.compiled|\.git|\.po$|\.pot$|\.rs$|Cargo\.|node_modules|package\.json)'; then
             echo "ERROR: Forbidden file found inside EGO zip archive!"
             exit 1
@@ -76,8 +76,8 @@ jobs:
 
           echo "==> 4. Testing installation via official gnome-extensions CLI..."
           gnome-extensions install --force "$ZIP"
-          test -f "$HOME/.local/share/gnome-shell/extensions/seabed@studio2201.github.io/extension.js"
-          test -f "$HOME/.local/share/gnome-shell/extensions/seabed@studio2201.github.io/metadata.json"
+          test -f "$HOME/.local/share/gnome-shell/extensions/desk@studio2201.github.io/extension.js"
+          test -f "$HOME/.local/share/gnome-shell/extensions/desk@studio2201.github.io/metadata.json"
 
       - name: Verify version consistency
         run: |
@@ -98,8 +98,8 @@ jobs:
       - name: Upload EGO extension zip artifact
         uses: actions/upload-artifact@v6
         with:
-          name: seabed-shell-extension-zip
-          path: dist/seabed@studio2201.github.io.shell-extension.zip
+          name: desk-shell-extension-zip
+          path: dist/desk@studio2201.github.io.shell-extension.zip
 
   release:
     name: Publish GitHub Release
@@ -114,13 +114,13 @@ jobs:
       - name: Download EGO extension zip artifact
         uses: actions/download-artifact@v7
         with:
-          name: seabed-shell-extension-zip
+          name: desk-shell-extension-zip
           path: dist
       - name: Attest EGO zip with Proven
         uses: studio2201/proven@v1
         with:
-          path: dist/seabed@studio2201.github.io.shell-extension.zip
-          output: dist/seabed@studio2201.github.io.shell-extension.zip.proven.json
+          path: dist/desk@studio2201.github.io.shell-extension.zip
+          output: dist/desk@studio2201.github.io.shell-extension.zip.proven.json
       - name: Publish GitHub Release on Tag Push
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

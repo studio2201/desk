@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<schemalist gettext-domain="seabed@studio2201.github.io">
-  <schema id="org.gnome.shell.extensions.seabed" path="/org/gnome/shell/extensions/seabed/">
+<schemalist gettext-domain="desk@studio2201.github.io">
+  <schema id="org.gnome.shell.extensions.desk" path="/org/gnome/shell/extensions/desk/">
     <key name="icon-size" type="s">
       <default>'standard'</default>
       <summary>Desktop icon zoom size</summary>
@@ -69,7 +69,7 @@
     <key name="show-selection-border" type="b">
       <default>true</default>
       <summary>Show accent border ring on selected and hovered tiles</summary>
-      <description>Draw a Kelp/Reef accent border around selected and hovered desktop icon tiles.</description>
+      <description>Draw a Tile/Dock accent border around selected and hovered desktop icon tiles.</description>
     </key>
     <key name="border-width" type="u">
       <default>2</default>

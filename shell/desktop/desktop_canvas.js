@@ -29,7 +29,7 @@ function get_workarea_for_monitor(monitor_index, fallback) {
     try {
         return global.workspace_manager.get_active_workspace().get_work_area_for_monitor(monitor_index);
     } catch (err) {
-        console.warn(`[seabed] Failed to query monitor workarea ${monitor_index}: ${err.message}`);
+        console.warn(`[desk] Failed to query monitor workarea ${monitor_index}: ${err.message}`);
         return { x: fallback.x, y: fallback.y, width: fallback.width, height: fallback.height };
     }
 }
@@ -121,7 +121,7 @@ export function load_desktop_theme(ext_path) {
         St.ThemeContext.get_for_stage(global.stage)?.get_theme()?.load_stylesheet(file);
         return file;
     } catch (err) {
-        if (!err?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)) console.warn(`[seabed] Load CSS: ${err.message}`);
+        if (!err?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)) console.warn(`[desk] Load CSS: ${err.message}`);
         return null;
     }
 }
@@ -131,7 +131,7 @@ export function unload_desktop_theme(stylesheet_file) {
     try {
         St.ThemeContext.get_for_stage(global.stage)?.get_theme()?.unload_stylesheet(stylesheet_file);
     } catch (err) {
-        console.warn(`[seabed] Failed to unload stylesheet: ${err.message}`);
+        console.warn(`[desk] Failed to unload stylesheet: ${err.message}`);
     }
     return null;
 }
@@ -159,17 +159,17 @@ function attach_canvas_gestures(canvas, handlers) {
         actor.add_action_full(name, Clutter.EventPhase.TARGET, g);
     };
     const mk_click = (btn, rec_press) => new Clutter.ClickGesture({ required_button: btn, recognize_on_press: rec_press });
-    bind_g('seabed-bg-context', mk_click(Clutter.BUTTON_SECONDARY, true), (g) => g.get_coords_abs(), (g) => {
+    bind_g('desk-bg-context', mk_click(Clutter.BUTTON_SECONDARY, true), (g) => g.get_coords_abs(), (g) => {
         handlers.on_clear_selection();
         const { x, y } = g.get_coords_abs();
         handlers.on_bg_context_menu(x, y);
     });
-    bind_g('seabed-bg-select', mk_click(Clutter.BUTTON_PRIMARY, false), (g) => g.get_coords_abs(),
+    bind_g('desk-bg-select', mk_click(Clutter.BUTTON_PRIMARY, false), (g) => g.get_coords_abs(),
         () => handlers.on_bg_primary_click());
     const pan = new Clutter.PanGesture({
         required_button: Clutter.BUTTON_PRIMARY, min_n_points: 1, max_n_points: 1, begin_threshold: 4,
     });
-    bind_g('seabed-bg-marquee', pan, (g) => g.get_begin_centroid_abs(), (g) => {
+    bind_g('desk-bg-marquee', pan, (g) => g.get_begin_centroid_abs(), (g) => {
         const pt = g.get_begin_centroid();
         const add = Boolean(global.get_pointer()[2] & Clutter.ModifierType.CONTROL_MASK);
         handlers.on_marquee_begin?.(canvas, pt.x, pt.y, add);
@@ -189,10 +189,10 @@ export function rebuild_canvases(canvases, settings, handlers) {
         const wa = get_workarea_for_monitor(typeof mon.index === 'number' ? mon.index : 0, mon);
         const local_wa = { x: 0, y: 0, width: wa.width, height: wa.height };
         const actor = new St.Widget({
-            style_class: 'seabed-desktop-canvas', reactive: true, can_focus: true,
+            style_class: 'desk-desktop-canvas', reactive: true, can_focus: true,
             x: wa.x, y: wa.y, width: wa.width, height: wa.height,
         });
-        const preview = new St.Widget({ style_class: 'seabed-drop-preview', reactive: false, visible: false });
+        const preview = new St.Widget({ style_class: 'desk-drop-preview', reactive: false, visible: false });
         actor.add_child(preview);
         const canvas = { actor, preview, local_wa, tiles: new Map(), _preview_css: '', _key_sig: 0 };
         actor._delegate = {

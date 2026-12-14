@@ -1,32 +1,32 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Stylesheet for Seabed native background desktop icon canvas and tiles */
+/* Stylesheet for Desk native background desktop icon canvas and tiles */
 
-.seabed-desktop-canvas {
+.desk-desktop-canvas {
     background-color: transparent;
 }
 
-.seabed-icon-tile {
+.desk-icon-tile {
     transition-duration: 120ms;
     text-align: center;
 }
 
-.seabed-icon-box {
+.desk-icon-box {
     spacing: 4px;
 }
 
-.seabed-icon-label {
+.desk-icon-label {
     font-size: 0.88em;
     text-align: center;
 }
 
-.seabed-emblem-badge {
+.desk-emblem-badge {
     background-color: rgba(18, 22, 28, 0.84);
     color: #f6f8fa;
     border-radius: 99px;
     padding: 2px;
 }
 
-.seabed-drop-preview {
+.desk-drop-preview {
     transition-duration: 90ms;
 }
 

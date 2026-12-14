@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Multi-tab GTK4 / Libadwaita preferences UI for Seabed desktop icons, grid layout, and borders.
+// Multi-tab GTK4 / Libadwaita preferences UI for Desk desktop icons, grid layout, and borders.
 
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';
@@ -61,8 +61,8 @@ function build_desktop_page(ext_settings, settings, signals) {
     add_bound_switches(file_group, DESKTOP_FILE_ROWS, settings, bindings);
 
     const reset_row = new Adw.ActionRow({
-        title: 'Reset to Seabed Defaults',
-        subtitle: 'Restore Standard 48px icons, Top-Left start corner, Name sort, and Coral Red accent border',
+        title: 'Reset to Desk Defaults',
+        subtitle: 'Restore Standard 48px icons, Top-Left start corner, Name sort, and Grid Red accent border',
     });
     const reset_btn = new Gtk.Button({
         label: 'Reset Defaults', valign: Gtk.Align.CENTER, css_classes: ['destructive-action', 'pill'],
@@ -100,7 +100,7 @@ function build_grid_size_group(settings) {
     );
     const corner_labels = ['Top Left (Default)', 'Top Right', 'Bottom Left', 'Bottom Right'];
     const cr_combo = make_combo_row(
-        'Grid Starting Corner', 'Screen corner from which Seabed populates desktop icon columns',
+        'Grid Starting Corner', 'Screen corner from which Desk populates desktop icon columns',
         corner_labels, Math.max(0, START_CORNERS.indexOf(settings.start_corner())),
         (idx) => { if (idx >= 0 && idx < START_CORNERS.length) settings.set_start_corner(START_CORNERS[idx]); },
     );
@@ -162,7 +162,7 @@ function build_grid_page(ext_settings, settings, signals) {
     return page;
 }
 
-export default class SeabedPreferences extends ExtensionPreferences {
+export default class DeskPreferences extends ExtensionPreferences {
     fillPreferencesWindow(window) {
         const ext_settings = this.getSettings();
         const settings = new ExtensionSettings(ext_settings);

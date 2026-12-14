@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Typed wrapper (ExtensionSettings) around Seabed desktop icon GSettings schema.
+// Typed wrapper (ExtensionSettings) around Desk desktop icon GSettings schema.
 
 import { format_rgba, parse_rgba } from '../../../shell/ui/settings/color.js';
 

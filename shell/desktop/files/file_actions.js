@@ -31,7 +31,7 @@ export function create_new_folder_async(desk_path, on_done, cancel = null) {
             } catch (err) {
                 if (err?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.EXISTS)) try_idx(idx + 1);
                 else if (!is_cancelled_err(err, cancel)) {
-                    console.warn(`[seabed] Failed to create folder ${candidate.get_path()}: ${err.message}`);
+                    console.warn(`[desk] Failed to create folder ${candidate.get_path()}: ${err.message}`);
                 }
             }
         });
@@ -45,7 +45,7 @@ function walk_dir_batches(dir, attrs, flags, batch_size, cancel, on_item, on_end
         try {
             enumerator = src.enumerate_children_finish(eres);
         } catch (err) {
-            if (!is_cancelled_err(err, cancel)) console.warn(`[seabed] Enumerate failed for ${dir.get_uri()}: ${err.message}`);
+            if (!is_cancelled_err(err, cancel)) console.warn(`[desk] Enumerate failed for ${dir.get_uri()}: ${err.message}`);
             on_end(false);
             return;
         }
@@ -56,7 +56,7 @@ function walk_dir_batches(dir, attrs, flags, batch_size, cancel, on_item, on_end
                 try {
                     infos = esrc.next_files_finish(nres) || [];
                 } catch (err) {
-                    if (!is_cancelled_err(err, cancel)) console.warn(`[seabed] Batch read failed: ${err.message}`);
+                    if (!is_cancelled_err(err, cancel)) console.warn(`[desk] Batch read failed: ${err.message}`);
                     ok = false;
                 }
                 if (cancel?.is_cancelled() || infos.length === 0) {
@@ -84,7 +84,7 @@ function empty_trash_via_gio(batch_size, on_done, cancel) {
             try {
                 df.delete_finish(dres);
             } catch (e) {
-                if (!is_cancelled_err(e, cancel)) console.warn(`[seabed] Trash delete failed: ${e.message}`);
+                if (!is_cancelled_err(e, cancel)) console.warn(`[desk] Trash delete failed: ${e.message}`);
             }
             next(!cancel?.is_cancelled());
         });
@@ -101,7 +101,7 @@ export function empty_trash_async(batch_size, on_done, cancel = null) {
                 return;
             } catch (err) {
                 if (is_cancelled_err(err, cancel)) return;
-                console.warn(`[seabed] EmptyTrash D-Bus fallback to GIO: ${err.message}`);
+                console.warn(`[desk] EmptyTrash D-Bus fallback to GIO: ${err.message}`);
             }
             empty_trash_via_gio(batch_size, on_done, cancel);
         });
@@ -112,7 +112,7 @@ function transfer_dir_recursive_async(src, dst, is_move, cb, cancel) {
         try {
             df.make_directory_finish(mres);
         } catch (err) {
-            if (!is_cancelled_err(err, cancel)) console.warn(`[seabed] GIO mkdir failed: ${err.message}`);
+            if (!is_cancelled_err(err, cancel)) console.warn(`[desk] GIO mkdir failed: ${err.message}`);
             cb(false);
             return;
         }
@@ -133,7 +133,7 @@ function transfer_dir_recursive_async(src, dst, is_move, cb, cancel) {
                         rf.delete_finish(dres);
                     } catch (e) {
                         ok = false;
-                        if (!is_cancelled_err(e, cancel)) console.warn(`[seabed] rmdir: ${e.message}`);
+                        if (!is_cancelled_err(e, cancel)) console.warn(`[desk] rmdir: ${e.message}`);
                     }
                     cb(!cancel?.is_cancelled() && ok);
                 });
@@ -152,7 +152,7 @@ function transfer_single_gio_async(src, dst, is_copy, cb, cancel) {
             else if (err?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.WOULD_RECURSE)) {
                 transfer_dir_recursive_async(src, dst, !is_copy, cb, cancel);
             } else {
-                console.warn(`[seabed] GIO ${op} failed for ${src.get_uri()}: ${err.message}`);
+                console.warn(`[desk] GIO ${op} failed for ${src.get_uri()}: ${err.message}`);
                 cb(false);
             }
         }
@@ -192,11 +192,11 @@ function dispatch_dbus_transfer(pairs, target_uri, is_copy, on_done, cancel) {
             } catch (err) {
                 if (is_cancelled_err(err, cancel)) return;
                 if (is_dbus_unavailable_error(err)) {
-                    console.warn(`[seabed] D-Bus ${method} unavailable, falling back to GIO: ${err.message}`);
+                    console.warn(`[desk] D-Bus ${method} unavailable, falling back to GIO: ${err.message}`);
                     fallback_gio_pairs_async(pairs, is_copy, on_done, cancel);
                     return;
                 }
-                console.warn(`[seabed] D-Bus ${method} failed: ${err.message}`);
+                console.warn(`[desk] D-Bus ${method} failed: ${err.message}`);
                 on_done?.(false);
             }
         });
@@ -210,7 +210,7 @@ function transfer_uris_async(source_uris, target_uri, is_copy, on_done, cancel =
     try {
         if (!is_trash) dst_dir = Gio.File.new_for_uri(target_uri);
     } catch (err) {
-        console.warn(`[seabed] Invalid target URI ${target_uri}: ${err.message}`);
+        console.warn(`[desk] Invalid target URI ${target_uri}: ${err.message}`);
         return [];
     }
     for (const u of source_uris) {
@@ -224,7 +224,7 @@ function transfer_uris_async(source_uris, target_uri, is_copy, on_done, cancel =
                     try {
                         ok = Boolean(f.trash_finish(tres));
                     } catch (err) {
-                        if (!is_cancelled_err(err, cancel)) console.warn(`[seabed] Failed to trash ${u}: ${err.message}`);
+                        if (!is_cancelled_err(err, cancel)) console.warn(`[desk] Failed to trash ${u}: ${err.message}`);
                     }
                     trash_ok = trash_ok && ok;
                     if ((trash_pending -= 1) === 0 && !cancel?.is_cancelled()) on_done?.(trash_ok);
@@ -239,7 +239,7 @@ function transfer_uris_async(source_uris, target_uri, is_copy, on_done, cancel =
             valid.push(u);
             pairs.push([src, dst]);
         } catch (err) {
-            console.warn(`[seabed] Skipping invalid source URI ${u}: ${err.message}`);
+            console.warn(`[desk] Skipping invalid source URI ${u}: ${err.message}`);
         }
     }
     if (pairs.length > 0) dispatch_dbus_transfer(pairs, target_uri, is_copy, on_done, cancel);

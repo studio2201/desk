@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Public API surface for the Seabed Libadwaita preference pages and their shared row builders.
+// Public API surface for the Desk Libadwaita preference pages and their shared row builders.
 
 export {
     bind_settings_keys,

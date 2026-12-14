@@ -72,7 +72,7 @@ function load_thumb_async(img_path, cache_key, cancel, on_ready, fallback_path =
             if (!cancel?.is_cancelled() && err?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND) && fallback_path) {
                 for (const cb of list) load_thumb_async(fallback_path, fallback_key, cancel, cb);
             } else if (!cancel?.is_cancelled() && !err?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_FOUND)) {
-                console.warn(`[seabed] Failed to open thumbnail ${img_path}: ${err.message}`);
+                console.warn(`[desk] Failed to open thumbnail ${img_path}: ${err.message}`);
             }
             return;
         }
@@ -80,7 +80,7 @@ function load_thumb_async(img_path, cache_key, cancel, on_ready, fallback_path =
             try {
                 stream.close_async(GLib.PRIORITY_DEFAULT, null, null);
             } catch (err) {
-                console.warn(`[seabed] Failed to close thumbnail stream: ${err.message}`);
+                console.warn(`[desk] Failed to close thumbnail stream: ${err.message}`);
             }
             if (cancel?.is_cancelled()) {
                 PENDING_THUMBS.delete(cache_key);
@@ -95,7 +95,7 @@ function load_thumb_async(img_path, cache_key, cancel, on_ready, fallback_path =
             } catch (err) {
                 PENDING_THUMBS.delete(cache_key);
                 if (!cancel?.is_cancelled() && !err?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) {
-                    console.warn(`[seabed] Failed to decode thumbnail ${img_path}: ${err.message}`);
+                    console.warn(`[desk] Failed to decode thumbnail ${img_path}: ${err.message}`);
                 }
             }
         });
@@ -111,7 +111,7 @@ export function is_network_mount(mount) {
     try {
         return NETWORK_SCHEMES.has((mount?.get_root?.()?.get_uri_scheme?.() || '').toLowerCase());
     } catch (err) {
-        console.warn(`[seabed] Failed to inspect mount URI scheme: ${err.message}`);
+        console.warn(`[desk] Failed to inspect mount URI scheme: ${err.message}`);
         return false;
     }
 }
@@ -210,7 +210,7 @@ export function parse_desktop_launcher(entry, path, mtime = null) {
             LAUNCHER_CACHE.set(path, { mtime, name: parsed_name, gicon: parsed_gicon, link_url: parsed_url });
         }
     } catch (err) {
-        console.warn(`[seabed] Failed to parse desktop launcher ${path}: ${err.message}`);
+        console.warn(`[desk] Failed to parse desktop launcher ${path}: ${err.message}`);
     }
 }
 

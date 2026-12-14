@@ -130,7 +130,7 @@ function paste_uris_to_dir(dst_dir, action, uris, cancel, on_done) {
         for (const u of uris) {
             const src = Gio.File.new_for_uri(u);
             if (dst_dir.equal(src) || dst_dir.has_prefix(src)) {
-                console.warn(`[seabed] Skipping recursive paste of ${u} into ${dst_dir.get_uri()}`);
+                console.warn(`[desk] Skipping recursive paste of ${u} into ${dst_dir.get_uri()}`);
                 continue;
             }
             const base = src.get_basename();
@@ -160,7 +160,7 @@ function paste_png_to_dir(dst_dir, bytes, cancel, on_done) {
                 f.replace_contents_finish(res);
                 on_done?.(true);
             } catch (err) {
-                console.warn(`[seabed] Failed to paste clipboard image: ${err.message}`);
+                console.warn(`[desk] Failed to paste clipboard image: ${err.message}`);
                 on_done?.(false);
             }
         });
@@ -206,7 +206,7 @@ export function trash_entries_async(entries, cancel, on_done) {
                 f.trash_finish(res);
                 done(true);
             } catch (err) {
-                if (!cancel?.is_cancelled()) console.warn(`[seabed] Failed to trash ${entry.uri}: ${err.message}`);
+                if (!cancel?.is_cancelled()) console.warn(`[desk] Failed to trash ${entry.uri}: ${err.message}`);
                 done(false);
             }
         });
@@ -223,7 +223,7 @@ function delete_tree_safe_async(file, cancel, cb) {
             return;
         } catch (err) {
             if (!err?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.NOT_EMPTY)) {
-                console.warn(`[seabed] Delete failed for ${file.get_uri()}: ${err.message}`);
+                console.warn(`[desk] Delete failed for ${file.get_uri()}: ${err.message}`);
                 cb(false);
                 return;
             }

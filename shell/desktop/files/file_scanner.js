@@ -26,7 +26,7 @@ function is_ignorable_io_error(err) {
 }
 
 function warn_io(cancel, label, err) {
-    if (!cancel?.is_cancelled() && !is_ignorable_io_error(err)) console.warn(`[seabed] ${label}: ${err.message}`);
+    if (!cancel?.is_cancelled() && !is_ignorable_io_error(err)) console.warn(`[desk] ${label}: ${err.message}`);
 }
 
 function finish_io(cancel, label, fn, fallback) {
@@ -42,7 +42,7 @@ function close_enumerator(esrc) {
     try {
         esrc.close_async(GLib.PRIORITY_DEFAULT, null, null);
     } catch (err) {
-        console.warn(`[seabed] Failed closing enumerator: ${err.message}`);
+        console.warn(`[desk] Failed closing enumerator: ${err.message}`);
     }
 }
 
@@ -108,7 +108,7 @@ export class DesktopFileScanner {
             });
             return GLib.SOURCE_REMOVE;
         });
-        GLib.Source.set_name_by_id(this.trash_debounce_id, '[seabed] trash-probe-debounce');
+        GLib.Source.set_name_by_id(this.trash_debounce_id, '[desk] trash-probe-debounce');
     }
 
     schedule_rescan(delay_ms = 120) {
@@ -118,7 +118,7 @@ export class DesktopFileScanner {
             this.scan_now();
             return GLib.SOURCE_REMOVE;
         });
-        GLib.Source.set_name_by_id(this.debounce_id, '[seabed] rescan-debounce');
+        GLib.Source.set_name_by_id(this.debounce_id, '[desk] rescan-debounce');
     }
 
     scan_now() {

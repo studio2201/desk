@@ -22,7 +22,7 @@ const assert = (cond, msg) => {
 const rm_rf = (p) => Gio.Subprocess.new(['rm', '-rf', p], Gio.SubprocessFlags.NONE).wait_check(null);
 
 function create_test_environment() {
-    const [tmp_dir, xml] = [GLib.dir_make_tmp('seabed-verify-XXXXXX'), 'org.gnome.shell.extensions.seabed.gschema.xml'];
+    const [tmp_dir, xml] = [GLib.dir_make_tmp('desk-verify-XXXXXX'), 'org.gnome.shell.extensions.desk.gschema.xml'];
     const dst_xml = Gio.File.new_for_path(GLib.build_filenamev([tmp_dir, xml]));
     Gio.File.new_for_path(GLib.build_filenamev([REPO_ROOT, 'shell', 'schemas', xml])).copy(
         dst_xml, Gio.FileCopyFlags.OVERWRITE, null, null);
@@ -30,12 +30,12 @@ function create_test_environment() {
     const src = Gio.SettingsSchemaSource.new_from_directory(tmp_dir, Gio.SettingsSchemaSource.get_default(), false);
     const mem_backend = Gio.memory_settings_backend_new();
     const ext_settings = new Gio.Settings({
-        settings_schema: src.lookup('org.gnome.shell.extensions.seabed', true), backend: mem_backend });
+        settings_schema: src.lookup('org.gnome.shell.extensions.desk', true), backend: mem_backend });
     return { tmp_dir, dst_xml, ext_settings, mem_backend, settings: new ExtensionSettings(ext_settings) };
 }
 
 function verify_settings_and_clamps(s, tmp_dir, mem_backend) {
-    const suite_dir = GLib.build_filenamev([tmp_dir, 'seabed@studio2201.github.io', 'schemas']);
+    const suite_dir = GLib.build_filenamev([tmp_dir, 'desk@studio2201.github.io', 'schemas']);
     GLib.mkdir_with_parents(suite_dir, 0o755);
     Gio.File.new_for_path(GLib.build_filenamev([tmp_dir, 'gschemas.compiled'])).copy(
         Gio.File.new_for_path(GLib.build_filenamev([suite_dir, 'gschemas.compiled'])), Gio.FileCopyFlags.OVERWRITE, null, null);

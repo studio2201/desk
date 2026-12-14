@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// GNOME Shell extension entrypoint (SeabedExtension extends Extension) managing enable/disable.
+// GNOME Shell extension entrypoint (DeskExtension extends Extension) managing enable/disable.
 
 import { Extension } from 'resource:///org/gnome/shell/extensions/extension.js';
 import { DesktopManager } from './desktop/desktop_manager.js';
 
-export default class SeabedExtension extends Extension {
+export default class DeskExtension extends Extension {
     constructor(metadata) {
         super(metadata);
         this.manager = null;
