@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // St.Button desktop icon tile actor with symlink badge, DnD, hover/selection border, and click dispatch.
-
 import Clutter from 'gi://Clutter';
 import GLib from 'gi://GLib';
 import Pango from 'gi://Pango';
@@ -12,9 +11,7 @@ import {
 } from '../../core/ui/tile_style.js';
 import { is_drop_target_entry } from './files/desktop_entries.js';
 import { launch_desktop_entry } from './files/desktop_launch.js';
-
 const DOUBLE_CLICK_MS = 400;
-
 export class DesktopIconTile {
     constructor(entry, settings, callbacks) {
         Object.assign(this, {
@@ -91,7 +88,10 @@ export class DesktopIconTile {
         });
         this._drag_end_sig = this._draggable.connect('drag-end', () => {
             this._dragging = false;
-            this.callbacks?.on_drag_end?.(this);
+            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                if (!this._destroyed) this.callbacks?.on_drag_end?.(this);
+                return GLib.SOURCE_REMOVE;
+            });
         });
     }
 
