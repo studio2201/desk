@@ -3,7 +3,7 @@
 
 import { resolve_multi_drag_slots } from './clipboard_rules.js';
 
-export function compute_grid_metrics(workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8) {
+function compute_grid_metrics(workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8) {
     const pad = 16;
     const wx = Number(workarea?.x) || 0;
     const wy = Number(workarea?.y) || 0;

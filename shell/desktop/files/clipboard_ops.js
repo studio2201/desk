@@ -19,7 +19,7 @@ let [_writing_clipboard, _on_cut_change] = [false, null];
 
 export const get_cut_uris = () => new Set(_cut_uris);
 
-export function clear_cut_uris() {
+function clear_cut_uris() {
     if (_cut_uris.size === 0) return;
     _cut_uris.clear();
     _on_cut_change?.();

@@ -249,7 +249,3 @@ function transfer_uris_async(source_uris, target_uri, is_copy, on_done, cancel =
 export function move_uris_to_target(source_uris, target_uri, on_done, is_copy = false, cancel = null) {
     return transfer_uris_async(source_uris, target_uri, Boolean(is_copy), on_done, cancel);
 }
-
-export function move_uri_to_target(source_uri, target_uri, on_done, is_copy = false, cancel = null) {
-    return transfer_uris_async([source_uri], target_uri, Boolean(is_copy), on_done, cancel).length > 0;
-}

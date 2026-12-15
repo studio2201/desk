@@ -216,7 +216,7 @@ export function rebuild_canvases(canvases, settings, handlers) {
     }
 }
 
-export function render_canvas_tiles(canvas, sorted, coords, selection, settings, cbs) {
+function render_canvas_tiles(canvas, sorted, coords, selection, settings, cbs) {
     const seen = new Set();
     for (let i = 0; i < sorted.length; i += 1) {
         const entry = sorted[i];
@@ -244,7 +244,7 @@ export function render_canvas_tiles(canvas, sorted, coords, selection, settings,
     }
 }
 
-export function sync_canvas_tile_positions(canvases, compute_fn) {
+function sync_canvas_tile_positions(canvases, compute_fn) {
     for (const canvas of canvases) {
         const [sorted, coords] = compute_fn(canvas.local_wa);
         for (let i = 0; i < sorted.length; i += 1) {

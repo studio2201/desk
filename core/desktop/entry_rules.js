@@ -92,7 +92,7 @@ export function is_home_desktop_dir(desk_path, home_path) {
     return d.length > 0 && d === h;
 }
 
-export const DND_MIME_TYPES = Object.freeze(['text/uri-list', 'x-special/gnome-icon-list']);
+const DND_MIME_TYPES = Object.freeze(['text/uri-list', 'x-special/gnome-icon-list']);
 
 export function select_dnd_mime(mimes) {
     if (!Array.isArray(mimes)) return null;
