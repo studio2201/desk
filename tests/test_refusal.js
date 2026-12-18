@@ -125,7 +125,7 @@ function verify_boundaries_and_invariants() {
         'https://ubermetroid.github.io/tuition-not-coffee',
         'Derived from Desktop Icons NG', '_backgroundGroup', '[desk] rescan-debounce',
         '"51"', '"settings-schema": "org.gnome.shell.extensions.desk"',
-        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.10.1',
+        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.10.2',
         '"name": "Studio 2201: Desk (Desktop Icons)"', 'Sync Color Across Suite', 'sync_color_across_suite',
         'this.unload_theme()', 'load_stylesheet(file)', 'Support &amp; Community',
         'Clutter.ClickGesture', 'should-handle-sequence', 'may-recognize', 'Clutter.EventPhase',

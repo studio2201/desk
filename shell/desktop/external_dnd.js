@@ -65,6 +65,21 @@ export function find_open_file_manager_target_at(sx, sy, cache, target_actor = n
     return null;
 }
 
+// Motion events fire per frame; the stage pick + window scan above is too heavy for that,
+// so throttle to one pick per 50 ms per 8px pointer bucket.
+const FM_PICK_THROTTLE_US = 50 * 1000;
+
+export function find_fm_target_throttled(tiler, sx, sy, target_actor = null) {
+    const now_us = GLib.get_monotonic_time();
+    const px = Math.round((sx ?? 0) / 8);
+    const py = Math.round((sy ?? 0) / 8);
+    const cached = tiler._fm_pick_cache;
+    if (cached && cached.px === px && cached.py === py && now_us - cached.us < FM_PICK_THROTTLE_US) return cached.uri;
+    const uri = find_open_file_manager_target_at(sx, sy, tiler.fm_cache, target_actor);
+    tiler._fm_pick_cache = { us: now_us, px, py, uri };
+    return uri;
+}
+
 function transfer_selection_dnd(on_uris, finish_bytes, cancel) {
     if (cancel?.is_cancelled()) return;
     try {

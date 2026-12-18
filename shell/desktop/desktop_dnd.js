@@ -11,7 +11,7 @@ import { compute_dropped_file_slots } from '../../core/desktop/desktop_grid.js';
 import { sort_desktop_entries } from '../../core/desktop/entry_rules.js';
 import { compute_cell_dimensions } from '../../core/ui/tile_style.js';
 import { hide_slot_previews } from './desktop_canvas.js';
-import { find_open_file_manager_target_at, read_external_dnd_uris } from './external_dnd.js';
+import { find_fm_target_throttled, read_external_dnd_uris } from './external_dnd.js';
 import { resolve_desktop_dir_path } from './files/desktop_entries.js';
 import { move_uris_to_target } from './files/file_actions.js';
 
@@ -50,7 +50,7 @@ function sync_hover_for_monitor(tiler, target_actor) {
 function handle_monitor_motion(tiler, ev) {
     if (sync_hover_for_monitor(tiler, ev?.targetActor || null)) return DND.DragMotionResult.CONTINUE;
     if (!ev?.source?.entry || ev.source.entry.is_special) return DND.DragMotionResult.CONTINUE;
-    const fm_uri = find_open_file_manager_target_at(ev.x, ev.y, tiler.fm_cache, ev.targetActor);
+    const fm_uri = find_fm_target_throttled(tiler, ev.x, ev.y, ev.targetActor);
     if (!fm_uri) return DND.DragMotionResult.CONTINUE;
     tiler._set_drop_hover_tile(null);
     hide_slot_previews(tiler.canvases);

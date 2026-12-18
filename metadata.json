@@ -5,9 +5,9 @@
     "url": "https://github.com/studio2201/desk",
     "settings-schema": "org.gnome.shell.extensions.desk",
     "gettext-domain": "desk@studio2201.github.io",
-    "version-name": "1.10.1",
+    "version-name": "1.10.2",
     "shell-version": [
         "51"
     ],
-    "version": 201
+    "version": 202
 }

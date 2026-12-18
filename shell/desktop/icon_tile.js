@@ -17,7 +17,7 @@ export class DesktopIconTile {
         Object.assign(this, {
             entry, settings, callbacks, selected: false, hovered: false, drop_hovered: false, is_cut: false,
             _dragging: false, last_click_us: 0, _drag_begin_sig: 0,
-            _drag_end_sig: 0, _right_gesture: null, _draggable: null,
+            _drag_end_sig: 0, _drag_end_idle: 0, _destroyed: false, _right_gesture: null, _draggable: null,
             _last_icon_px: 0, _last_actor_css: '', _last_label_key: '', _last_label_css: '',
         });
         this._build_actor(entry);
@@ -88,8 +88,8 @@ export class DesktopIconTile {
         });
         this._drag_end_sig = this._draggable.connect('drag-end', () => {
             this._dragging = false;
-            GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
-                if (!this._destroyed) this.callbacks?.on_drag_end?.(this);
+            this._drag_end_idle = GLib.idle_add(GLib.PRIORITY_DEFAULT_IDLE, () => {
+                this._drag_end_idle = 0; if (!this._destroyed) this.callbacks?.on_drag_end?.(this);
                 return GLib.SOURCE_REMOVE;
             });
         });
@@ -220,6 +220,7 @@ export class DesktopIconTile {
     }
 
     destroy() {
+        this._destroyed = true; if (this._drag_end_idle) { GLib.Source.remove(this._drag_end_idle); this._drag_end_idle = 0; }
         if (this._draggable) {
             const d = this._draggable;
             if (this._drag_begin_sig) d.disconnect(this._drag_begin_sig);
@@ -230,8 +231,7 @@ export class DesktopIconTile {
                 const drag_actor = d._dragActor;
                 try {
                     d._updateCursor(Clutter.CursorType.DEFAULT);
-                    d._animationInProgress = false;
-                    d._dragComplete();
+                    d._animationInProgress = false; d._dragComplete();
                     if (drag_actor && drag_actor !== this.actor) drag_actor.destroy();
                 } catch (err) {
                     console.warn(`[desk] Failed to cancel tile drag on destroy: ${err.message}`);
