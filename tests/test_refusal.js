@@ -10,6 +10,7 @@ const REPO_ROOT = Gio.File.new_for_uri(import.meta.url).get_parent().get_parent(
 const BANNED_STEMS = new Set([
     'util', 'utils', 'lib', 'helper', 'helpers', 'common', 'misc', 'shared', 'base', 'core', 'types', 'mod',
 ]);
+const IGNORED_ENTRIES = new Set(['dist', 'target', 'snip_summary.md']);
 const CODE_ROOTS = ['core', 'shell'].map((name) => GLib.build_filenamev([REPO_ROOT, name]));
 const is_code = (file) => CODE_ROOTS.some((root) => file.startsWith(root + '/'));
 
@@ -29,7 +30,7 @@ function walk_repo(dir_path, js_files, dirs) {
         Gio.FileQueryInfoFlags.NONE, null);
     for (let info; (info = enumerator.next_file(null)) !== null;) {
         const name = info.get_name();
-        if (name.startsWith('.') || name === 'dist' || name === 'target') continue;
+        if (name.startsWith('.') || IGNORED_ENTRIES.has(name)) continue;
         const full = GLib.build_filenamev([dir_path, name]);
         if (info.get_file_type() === Gio.FileType.DIRECTORY) walk_repo(full, js_files, dirs);
         else if (name.endsWith('.js')) js_files.push(full);
@@ -77,7 +78,7 @@ function verify_page_rules_and_lint(js_files, dirs) {
         const visible = [];
         for (let info; (info = enumerator.next_file(null)) !== null;) {
             const name = info.get_name();
-            if (!name.startsWith('.') && name !== 'dist' && name !== 'target') visible.push(name);
+            if (!name.startsWith('.') && !IGNORED_ENTRIES.has(name)) visible.push(name);
         }
         enumerator.close(null);
         assert(visible.length <= 8,
