@@ -3,12 +3,12 @@
 
 import { resolve_multi_drag_slots } from './clipboard_rules.js';
 
-function compute_grid_metrics(workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8) {
-    const pad = 16;
+function compute_grid_metrics(workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8, pad = 16) {
+    const p = Math.max(0, Math.floor(Number.isFinite(pad) ? pad : 16));
     const wx = Number(workarea?.x) || 0;
     const wy = Number(workarea?.y) || 0;
-    const ww = Math.max(120, (Number(workarea?.width) || 1920) - pad * 2);
-    const wh = Math.max(120, (Number(workarea?.height) || 1080) - pad * 2);
+    const ww = Math.max(120, (Number(workarea?.width) || 1920) - p * 2);
+    const wh = Math.max(120, (Number(workarea?.height) || 1080) - p * 2);
 
     const cw = Math.max(64, Math.floor(Number(cell_width) || 112));
     const ch = Math.max(64, Math.floor(Number(cell_height) || 108));
@@ -22,7 +22,7 @@ function compute_grid_metrics(workarea, cell_width, cell_height, start_corner = 
     const bottom_anchored = start_corner === 'bottom-left' || start_corner === 'bottom-right';
 
     return {
-        pad, wx, wy, ww, wh, cw, ch, sp, step_x, step_y,
+        pad: p, wx, wy, ww, wh, cw, ch, sp, step_x, step_y,
         max_cols, max_rows, right_anchored, bottom_anchored,
     };
 }
@@ -35,8 +35,8 @@ function slot_to_pixel(col, row, m) {
     return { x: Math.round(x), y: Math.round(y), col: c, row: r };
 }
 
-export function snap_pixel_to_slot(px, py, workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8) {
-    const m = compute_grid_metrics(workarea, cell_width, cell_height, start_corner, gap);
+export function snap_pixel_to_slot(px, py, workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8, pad = 16) {
+    const m = compute_grid_metrics(workarea, cell_width, cell_height, start_corner, gap, pad);
     const rx = m.right_anchored
         ? (m.wx + m.pad + m.ww - m.cw - (Number(px) || 0))
         : ((Number(px) || 0) - (m.wx + m.pad));
@@ -49,7 +49,7 @@ export function snap_pixel_to_slot(px, py, workarea, cell_width, cell_height, st
 }
 
 export function compute_grid_positions(
-    count_or_entries, workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8, custom_slots = null,
+    count_or_entries, workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8, custom_slots = null, pad = 16,
 ) {
     const is_arr = Array.isArray(count_or_entries);
     const raw_len = is_arr ? count_or_entries.length : (Number(count_or_entries) || 0);
@@ -58,7 +58,7 @@ export function compute_grid_positions(
         return [];
     }
 
-    const m = compute_grid_metrics(workarea, cell_width, cell_height, start_corner, gap);
+    const m = compute_grid_metrics(workarea, cell_width, cell_height, start_corner, gap, pad);
     const positions = new Array(total);
     const occupied = new Set();
 
@@ -108,18 +108,10 @@ function collect_occupied_slots(drop, layout, m) {
     const { entries = null, custom_slots = null } = drop;
     if (Array.isArray(entries) && entries.length > 0) {
         const placed = compute_grid_positions(
-            entries,
-            layout.workarea,
-            layout.cell_width,
-            layout.cell_height,
-            layout.start_corner ?? 'top-left',
-            layout.gap ?? 8,
-            custom_slots,
+            entries, layout.workarea, layout.cell_width, layout.cell_height,
+            layout.start_corner ?? 'top-left', layout.gap ?? 8, custom_slots, layout.pad ?? 16,
         );
-        for (const p of placed) {
-            occupied.add(`${p.col},${p.row}`);
-        }
-        return occupied;
+        for (const p of placed) occupied.add(`${p.col},${p.row}`);
     }
     if (custom_slots && typeof custom_slots === 'object') {
         for (const s of Object.values(custom_slots)) {
@@ -132,18 +124,15 @@ function collect_occupied_slots(drop, layout, m) {
     return occupied;
 }
 
-// Computes the free grid slots for a file drop. The `drop` argument carries the
-// drop request (count, start_col, start_row, custom_slots, entries) and the
-// `layout` argument carries the grid geometry (workarea, cell_width,
-// cell_height, start_corner, gap).
+// Computes the free grid slots for a file drop (`drop` + `layout` geometry).
 export function compute_dropped_file_slots(drop, layout) {
     const { count, start_col, start_row } = drop;
-    const { workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8 } = layout;
+    const { workarea, cell_width, cell_height, start_corner = 'top-left', gap = 8, pad = 16 } = layout;
     const n = Math.max(0, Math.min(256, Math.floor(Number(count) || 0)));
     if (n === 0) {
         return [];
     }
-    const m = compute_grid_metrics(workarea, cell_width, cell_height, start_corner, gap);
+    const m = compute_grid_metrics(workarea, cell_width, cell_height, start_corner, gap, pad);
     const occupied = collect_occupied_slots(drop, layout, m);
     const out = [];
     const max_slots = m.max_cols * m.max_rows;
@@ -172,20 +161,21 @@ export function resolve_tile_slot_drop(req, layout) {
     const map = { ...(custom_slots && typeof custom_slots === 'object' ? custom_slots : {}) };
     if (!src_id) return map;
     const m = compute_grid_metrics(
-        layout.workarea, layout.cell_width, layout.cell_height, layout.start_corner ?? 'top-left', layout.gap ?? 8,
+        layout.workarea, layout.cell_width, layout.cell_height,
+        layout.start_corner ?? 'top-left', layout.gap ?? 8, layout.pad ?? 16,
     );
     const target = slot_to_pixel(target_col, target_row, m);
     const src_idx = sorted.findIndex((e) => e?.id === src_id);
     const occ_idx = coords.findIndex((p, i) => p && p.col === target.col && p.row === target.row && sorted[i]?.id !== src_id);
+    const prev = src_idx >= 0 ? coords[src_idx] : map[src_id];
+    map[src_id] = { col: target.col, row: target.row };
     if (occ_idx >= 0) {
         const occ_id = sorted[occ_idx].id;
-        const prev = src_idx >= 0 ? coords[src_idx] : map[src_id];
         if (prev && (prev.col !== target.col || prev.row !== target.row)) {
             map[occ_id] = { col: prev.col, row: prev.row };
         } else {
             const free = compute_dropped_file_slots(
-                { count: 1, start_col: target.col, start_row: target.row, custom_slots: map, entries: sorted },
-                layout,
+                { count: 1, start_col: target.col, start_row: target.row, custom_slots: map, entries: sorted }, layout,
             );
             if (free[0]) map[occ_id] = { col: free[0].col, row: free[0].row };
         }
@@ -193,14 +183,12 @@ export function resolve_tile_slot_drop(req, layout) {
     for (const [k, v] of Object.entries(map)) {
         if (k !== src_id && v && v.col === target.col && v.row === target.row) {
             const free = compute_dropped_file_slots(
-                { count: 1, start_col: target.col, start_row: target.row, custom_slots: map, entries: sorted },
-                layout,
+                { count: 1, start_col: target.col, start_row: target.row, custom_slots: map, entries: sorted }, layout,
             );
             if (free[0]) map[k] = { col: free[0].col, row: free[0].row };
             else delete map[k];
         }
     }
-    map[src_id] = { col: target.col, row: target.row };
     return map;
 }
 
@@ -214,7 +202,8 @@ export function resolve_multi_tile_drop(req, layout) {
         return resolve_tile_slot_drop(req, layout);
     }
     const m = compute_grid_metrics(
-        layout.workarea, layout.cell_width, layout.cell_height, layout.start_corner ?? 'top-left', layout.gap ?? 8,
+        layout.workarea, layout.cell_width, layout.cell_height,
+        layout.start_corner ?? 'top-left', layout.gap ?? 8, layout.pad ?? 16,
     );
     const target = slot_to_pixel(target_col, target_row, m);
     const src_idx = sorted.findIndex((e) => e?.id === src_id);
@@ -228,6 +217,12 @@ export function resolve_multi_tile_drop(req, layout) {
         if (!id || !p) continue;
         if (selected_ids.has(id)) dragged.push({ id, col: p.col, row: p.row });
         else occupied.add(`${p.col},${p.row}`);
+    }
+    for (const [k, s] of Object.entries(map)) {
+        if (!selected_ids.has(k) && s && typeof s.col === 'number' && typeof s.row === 'number') {
+            const p = slot_to_pixel(s.col, s.row, m);
+            occupied.add(`${p.col},${p.row}`);
+        }
     }
     const delta = { dcol: target.col - anchor.col, drow: target.row - anchor.row };
     const placed = resolve_multi_drag_slots(delta, dragged, occupied, m.max_cols, m.max_rows);

@@ -104,12 +104,16 @@ export class DesktopSelection {
     }
 
     sync_cut_state(cut_uris) {
-        this._cut.clear();
+        const next = new Set();
         if (cut_uris) {
-            for (const uri of cut_uris) {
-                if (uri) this._cut.add(`file:${uri}`);
-            }
+            for (const uri of cut_uris) if (uri) next.add(`file:${uri}`);
         }
+        let changed = next.size !== this._cut.size;
+        if (!changed) {
+            for (const id of next) if (!this._cut.has(id)) { changed = true; break; }
+        }
+        if (!changed) return;
+        this._cut = next;
         this._sync_tiles();
     }
 
@@ -134,7 +138,9 @@ export class DesktopSelection {
         }
         const pre_selected = additive ? new Set(this._selected) : new Set();
         if (!additive) this.clear();
-        const marquee = { actor, destroyed: false, destroy_sig: 0, canvas, start_x, start_y, boxes, pre_selected };
+        const marquee = {
+            actor, destroyed: false, destroy_sig: 0, canvas, start_x, start_y, boxes, pre_selected, last_rect: null,
+        };
         marquee.destroy_sig = actor.connect('destroy', () => {
             marquee.destroyed = true;
             marquee.destroy_sig = 0;
@@ -153,14 +159,26 @@ export class DesktopSelection {
         const y = Math.min(m.start_y, cy);
         const width = Math.abs(cx - m.start_x);
         const height = Math.abs(cy - m.start_y);
-        m.actor.set_position(Math.round(x), Math.round(y));
-        m.actor.set_size(Math.round(width), Math.round(height));
-        if (width > 1 || height > 1) m.actor.show();
+        const [rx, ry, rw, rh] = [Math.round(x), Math.round(y), Math.round(width), Math.round(height)];
+        const lr = m.last_rect;
+        if (lr && lr.rx === rx && lr.ry === ry && lr.rw === rw && lr.rh === rh) return;
+        m.last_rect = { rx, ry, rw, rh };
+        m.actor.set_position(rx, ry);
+        m.actor.set_size(rw, rh);
+        if (rw > 1 || rh > 1) m.actor.show();
         const hits = intersect_marquee({ x, y, width, height }, m.boxes);
-        this._selected = new Set(m.pre_selected);
-        for (const key of hits) this._selected.add(key);
-        if (hits.length > 0 && !this.anchor) this.anchor = hits[0];
-        this._sync_tiles();
+        const next = new Set(m.pre_selected);
+        for (const key of hits) next.add(key);
+        let changed = next.size !== this._selected.size;
+        if (!changed) {
+            for (const id of next) if (!this._selected.has(id)) { changed = true; break; }
+        }
+        if (changed) {
+            this._selected = next;
+            if (hits.length > 0 && (!this.anchor || !this._selected.has(this.anchor))) this.anchor = hits[0];
+            else if (this.anchor && !this._selected.has(this.anchor)) this.anchor = null;
+            this._sync_tiles();
+        }
     }
 
     end_marquee() {

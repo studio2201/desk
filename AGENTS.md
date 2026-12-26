@@ -46,7 +46,7 @@ The repository holds **23 JS pages**: 2 in `tests/`, 4 in `core/`, and 17 in `sh
 ### GNOME Shell Extension (`core/` and `shell/` — 21 JS pages across 2 domain trees)
 - **Root Entrypoints**:
   - [`shell/extension.js`](shell/extension.js): `DeskExtension extends Extension` EGO lifecycle entrypoint.
-  - [`shell/prefs.js`](shell/prefs.js): `DeskPreferences extends ExtensionPreferences` 4-tab GTK4 / Libadwaita preferences UI.
+  - [`shell/prefs.js`](shell/prefs.js): `DeskPreferences extends ExtensionPreferences` 3-tab GTK4 / Libadwaita preferences UI.
 - **Native Compositor Desktop Engine (`shell/desktop/` — 6 pages, `shell/desktop/files/` — 4 pages, `core/desktop/` — 2 pages)**:
   - [`desktop_manager.js`](shell/desktop/desktop_manager.js): `DesktopManager` lifecycle, settings bindings, tile rendering, and stylesheet manager.
   - [`desktop_canvas.js`](shell/desktop/desktop_canvas.js): Multi-monitor `Main.layoutManager._backgroundGroup` canvas builder, workarea resolver, gestures, and drop-slot previews.
@@ -62,5 +62,5 @@ The repository holds **23 JS pages**: 2 in `tests/`, 4 in `core/`, and 17 in `sh
   - [`context_menu.js`](shell/desktop/context_menu.js): Native GNOME Shell `PopupMenu` for desktop background and icon right-click actions (`Open in Files`, `Open in Terminal`, `Move to Trash`, `Empty Trash`, `Unmount`, `New Folder on Desktop`, `Sort Desktop By`, `Desk Settings & About…`).
 - **UI, Styling & Settings (`shell/ui/` — 5 JS pages + stylesheet, `core/ui/` — 2 JS pages)**:
   - [`tile_style.js`](core/ui/tile_style.js), [`stylesheet.css`](shell/ui/stylesheet.css)
-  - `shell/ui/settings/`: [`color.js`](shell/ui/settings/color.js), [`prefs_rows.js`](shell/ui/settings/prefs_rows.js) (shared Adw row builders), [`appearance_page.js`](shell/ui/settings/appearance_page.js) (Appearance & Borders page), [`about_page.js`](shell/ui/settings/about_page.js) (About & Support page), [`prefs_pages.js`](shell/ui/settings/prefs_pages.js) (public preference API surface)
+  - `shell/ui/settings/`: [`color.js`](shell/ui/settings/color.js), [`prefs_rows.js`](shell/ui/settings/prefs_rows.js) (shared Adw row builders), [`appearance_page.js`](shell/ui/settings/appearance_page.js) (Appearance page), [`about_page.js`](shell/ui/settings/about_page.js) (About & Support page), [`prefs_pages.js`](shell/ui/settings/prefs_pages.js) (public preference API surface)
   - `core/ui/settings/`: [`gsettings.js`](core/ui/settings/gsettings.js) (typed GSettings wrapper)

@@ -21,11 +21,8 @@ import {
 import { MAX_TRASH_PROBES } from './files/file_scanner.js';
 
 const SORT_MENU_OPTIONS = Object.freeze([
-    ['NAME', 'Name (A -> Z)'],
-    ['DESCENDINGNAME', 'Name (Z -> A)'],
-    ['MODIFIEDTIME', 'Modified Time'],
-    ['KIND', 'Kind / Type'],
-    ['SIZE', 'File Size'],
+    ['NAME', 'Name (A -> Z)'], ['DESCENDINGNAME', 'Name (Z -> A)'],
+    ['MODIFIEDTIME', 'Modified Time'], ['KIND', 'Kind / Type'], ['SIZE', 'File Size'],
 ]);
 
 export class DesktopContextMenu {
@@ -55,34 +52,36 @@ export class DesktopContextMenu {
             }
         }
         this.selection?.select_only(new_id);
-        this.on_refresh?.(new_id);
     }
 
     run_action(action, anchor_entry = null) {
         const sel = this.selection?.get_selected_entries() || [];
         const active = sel.length > 0 ? sel : (anchor_entry ? [anchor_entry] : []);
         const files = active.filter((e) => e && !e.is_special && e.uri);
-        const on_done = (ok) => {
-            if (ok && !this.cancel?.is_cancelled()) this.on_refresh?.();
+        const on_done = () => {
+            if (!this.cancel?.is_cancelled()) this.on_refresh?.();
         };
         if (action === 'copy') return write_files_to_clipboard('copy', files.map((e) => e.uri));
         if (action === 'cut') return write_files_to_clipboard('cut', files.map((e) => e.uri));
         if (action === 'paste') {
-            const dir = anchor_entry && (anchor_entry.kind === 'folder' || anchor_entry.kind === 'home')
-                ? (anchor_entry.path || resolve_desktop_dir_path()) : resolve_desktop_dir_path();
+            if (anchor_entry?.kind === 'trash') return false;
+            let dir = resolve_desktop_dir_path();
+            if (anchor_entry?.kind === 'volume') {
+                dir = anchor_entry.uri ? Gio.File.new_for_uri(anchor_entry.uri) : (anchor_entry.path || dir);
+            } else if (anchor_entry && (anchor_entry.kind === 'folder' || anchor_entry.kind === 'home')) {
+                dir = anchor_entry.path || (anchor_entry.uri ? Gio.File.new_for_uri(anchor_entry.uri) : dir);
+            }
             paste_from_clipboard_async(dir, this.cancel, on_done);
             return true;
         }
-        if (action === 'select-all') {
-            this.selection?.select_all();
-            return true;
-        }
+        if (action === 'select-all') { this.selection?.select_all(); return true; }
         if (action === 'rename') {
             const target = active.length === 1 && !active[0].is_special ? active[0] : null;
             if (!target) return false;
             const base_of = (e) => (e.path ? e.path.split('/').pop() : e.name);
             const names = new Set((this._get_entries?.() || []).filter((e) => !e.is_special).map(base_of));
-            open_rename_dialog(target, names, this.cancel, (oid, nid) => this._migrate_renamed_slot(oid, nid));
+            open_rename_dialog(target, names, this.cancel,
+                (oid, nid) => this._migrate_renamed_slot(oid, nid), (nid) => this.on_refresh?.(nid));
             return true;
         }
         if (action === 'trash') {
@@ -100,11 +99,7 @@ export class DesktopContextMenu {
             if (target) open_properties_dialog(target, this.cancel);
             return Boolean(target);
         }
-        if (action === 'escape') {
-            this.close();
-            this.selection?.clear();
-            return true;
-        }
+        if (action === 'escape') { this.close(); this.selection?.clear(); return true; }
         return false;
     }
 
@@ -139,8 +134,10 @@ export class DesktopContextMenu {
             this._add_item('Copy', () => this.run_action('copy', entry));
             this._add_item('Cut', () => this.run_action('cut', entry));
         }
-        const paste_item = this._add_item('Paste', () => this.run_action('paste', entry));
-        paste_item.setSensitive(has_pasteable_clipboard());
+        if (entry.kind !== 'trash') {
+            const paste_item = this._add_item('Paste', () => this.run_action('paste', entry));
+            paste_item.setSensitive(has_pasteable_clipboard());
+        }
         if (!entry.is_special && entry.uri) {
             this._add_item('Rename…', () => this.run_action('rename', entry));
             this._add_item('Move to Trash', () => this.run_action('trash', entry));

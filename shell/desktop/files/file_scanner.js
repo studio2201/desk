@@ -84,7 +84,7 @@ export class DesktopFileScanner {
             for (const sig of ['mount-added', 'mount-removed', 'mount-changed']) {
                 this.vol_sigs.push(this.vol_monitor.connect(sig, (_vm, mount) => {
                     const net = is_network_mount(mount);
-                    if ((net && this.settings.show_network_volumes()) || (!net && this.settings.show_volumes())) {
+                    if (this.settings.show_volumes() && (!net || this.settings.show_network_volumes())) {
                         this.schedule_rescan();
                     }
                 }));
@@ -122,6 +122,7 @@ export class DesktopFileScanner {
     }
 
     scan_now() {
+        if (this.debounce_id !== 0) { GLib.Source.remove(this.debounce_id); this.debounce_id = 0; }
         this.cancellable?.cancel();
         if (this.thumb_cancellable === null) this.thumb_cancellable = new Gio.Cancellable();
         const cancel = new Gio.Cancellable();
@@ -139,14 +140,14 @@ export class DesktopFileScanner {
         ]);
         if (cancel.is_cancelled()) return;
         if (want_trash) entries.push(build_trash_entry(has_trash));
-        if (this.settings.show_volumes() || this.settings.show_network_volumes()) {
+        if (this.settings.show_volumes()) {
             const mounts = this.vol_monitor ? this.vol_monitor.get_mounts() : [];
             let count = 0;
             for (const mount of mounts) {
                 if (count >= MAX_VOLUMES) break;
                 if (mount.is_shadowed()) continue;
                 const net = is_network_mount(mount);
-                if ((net && !this.settings.show_network_volumes()) || (!net && !this.settings.show_volumes())) continue;
+                if (net && !this.settings.show_network_volumes()) continue;
                 const vol_entry = build_volume_entry(mount);
                 if (!vol_entry) continue;
                 entries.push(vol_entry);
@@ -193,6 +194,11 @@ export class DesktopFileScanner {
                     if (!show_hidden && (info.get_is_hidden() || raw_name.startsWith('.'))) continue;
                     out.push(build_file_entry(
                         desk_file.get_child(raw_name), info, raw_name, thumb_cancel, this.on_thumb_ready));
+                }
+                if (out.length >= MAX_DESKTOP_ENTRIES) {
+                    close_enumerator(esrc);
+                    resolve(out);
+                    return;
                 }
                 step();
             });

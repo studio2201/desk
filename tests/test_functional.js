@@ -16,24 +16,20 @@ import * as PP from '../shell/ui/settings/prefs_pages.js';
 
 const REPO_ROOT = Gio.File.new_for_uri(import.meta.url).get_parent().get_parent().get_path();
 const WORKAREA = { x: 0, y: 32, width: 1920, height: 1048 };
-const assert = (cond, msg) => {
-    if (!cond) throw new Error(`Verification failed: ${msg}`);
-};
+const assert = (cond, msg) => { if (!cond) throw new Error(`Verification failed: ${msg}`); };
 const rm_rf = (p) => Gio.Subprocess.new(['rm', '-rf', p], Gio.SubprocessFlags.NONE).wait_check(null);
 
 function create_test_environment() {
     const [tmp_dir, xml] = [GLib.dir_make_tmp('desk-verify-XXXXXX'), 'org.gnome.shell.extensions.desk.gschema.xml'];
-    const dst_xml = Gio.File.new_for_path(GLib.build_filenamev([tmp_dir, xml]));
     Gio.File.new_for_path(GLib.build_filenamev([REPO_ROOT, 'shell', 'schemas', xml])).copy(
-        dst_xml, Gio.FileCopyFlags.OVERWRITE, null, null);
+        Gio.File.new_for_path(GLib.build_filenamev([tmp_dir, xml])), Gio.FileCopyFlags.OVERWRITE, null, null);
     assert(Gio.Subprocess.new(['glib-compile-schemas', tmp_dir], Gio.SubprocessFlags.NONE).wait_check(null), 'schemas');
     const src = Gio.SettingsSchemaSource.new_from_directory(tmp_dir, Gio.SettingsSchemaSource.get_default(), false);
     const mem_backend = Gio.memory_settings_backend_new();
-    const ext_settings = new Gio.Settings({
-        settings_schema: src.lookup('org.gnome.shell.extensions.desk', true), backend: mem_backend });
-    return { tmp_dir, dst_xml, ext_settings, mem_backend, settings: new ExtensionSettings(ext_settings) };
+    const ext_settings = new Gio.Settings({ settings_schema: src.lookup('org.gnome.shell.extensions.desk', true),
+        backend: mem_backend });
+    return { tmp_dir, ext_settings, mem_backend, settings: new ExtensionSettings(ext_settings) };
 }
-
 function verify_settings_and_clamps(s, tmp_dir, mem_backend) {
     const suite_dir = GLib.build_filenamev([tmp_dir, 'desk@studio2201.github.io', 'schemas']);
     GLib.mkdir_with_parents(suite_dir, 0o755);
@@ -43,7 +39,8 @@ function verify_settings_and_clamps(s, tmp_dir, mem_backend) {
         s.border_color_rgba() === 'rgba(106, 215, 225, 1)' && COL.SUITE_GEOMETRY_TARGETS.length === 4 &&
         COL.sync_geometry_across_suite(6, 20, tmp_dir, mem_backend) === 1 && s.border_width() === 6 &&
         s.border_radius() === 20 && COL.sync_geometry_across_suite(99, -4, tmp_dir, mem_backend) === 1 &&
-        s.border_width() === 8 && s.border_radius() === 0, 'suite sync');
+        s.border_width() === 8 && s.border_radius() === 0 &&
+        COL.sync_geometry_across_suite(0, -4, tmp_dir, mem_backend) === 1 && s.border_width() === 1, 'suite sync');
     s.reset_defaults();
     assert(s.icon_size() === 'standard' && s.start_corner() === 'top-left' && s.arrange_order() === 'NAME' &&
         s.show_home() && s.show_trash() && s.show_volumes() && !s.show_network_volumes() && !s.show_hidden_files() &&
@@ -65,7 +62,6 @@ function verify_settings_and_clamps(s, tmp_dir, mem_backend) {
     s.reset_defaults();
     assert(s.icon_size() === 'standard' && s.border_width() === 2 && s.border_radius() === 12, 'reset defaults');
 }
-
 function verify_sorting_and_grid(s, ext_settings) {
     const sample = [{ id: 'file:///a', name: 'zebra.txt', kind: 'text/plain', size: 100, mtime: 20 },
         { id: 'special:trash', name: 'Trash', kind: 'trash', is_special: true },
@@ -93,20 +89,15 @@ function verify_sorting_and_grid(s, ext_settings) {
     assert(cp[2].col === 3 && cp[2].row === 2 && sn.col === 3 && sn.row === 2 && !kept['file:///s'] && !kept['file:///b'] &&
         kept['special:home'] && kept['special:trash'] && kept['drive:u'] && kept['file:///d/.h'] &&
         DG.compute_grid_positions(300, WORKAREA).length === 300, 'slot & prune');
-    s.set_show_hidden_files(true);
-    s.prune_icon_positions(new Set());
+    s.set_show_hidden_files(true); s.prune_icon_positions(new Set());
     assert(!s.icon_positions()['file:///d/.h'] && s.icon_positions()['special:home'], 'dotfile prune');
-    s.reset_defaults();
-    return by_name;
+    s.reset_defaults(); return by_name;
 }
-
 async function verify_styles_and_thumb_lru(tmp_dir, s) {
     const pcache = { key: '', css: '' };
     const [css1, css2] = [0, 1].map(() => TS.resolve_cached_drop_preview_css(pcache, s)[1]);
-    s.set_border_radius(4);
-    const [, css3] = TS.resolve_cached_drop_preview_css(pcache, s);
-    s.reset_defaults();
-    const tiny = TS.compute_cell_dimensions('tiny');
+    s.set_border_radius(4); const [, css3] = TS.resolve_cached_drop_preview_css(pcache, s);
+    s.reset_defaults(); const tiny = TS.compute_cell_dimensions('tiny');
     assert(TS.build_tile_inline_style({ width: 112, selected: true, border_width: 2 }).includes('width: 100px;') &&
         !TS.build_tile_inline_style({ width: 112, selected: true }).includes('height:') &&
         TS.build_drop_preview_inline_style({ width: 112, icon_px: 48, border_color: '#2ec27e' }).includes('height: 71px;') &&
@@ -127,14 +118,12 @@ async function verify_styles_and_thumb_lru(tmp_dir, s) {
         assert(e.gicon === ph_icon, 'keeps MIME placeholder until async thumb ready');
     });
     assert((await load_one(1)).sq.get_width() === 128, 'async square thumb');
-    await load_one(2);
-    await Promise.all(Array.from({ length: 126 }, (_, i) => load_one(i + 3)));
+    await load_one(2); await Promise.all(Array.from({ length: 126 }, (_, i) => load_one(i + 3)));
     assert(DE.build_file_entry(rect_file, mk(1), 'p1.png', null).gicon instanceof GdkPixbuf.Pixbuf, 'LRU touch hit');
     await load_one(129);
     assert(DE.build_file_entry(rect_file, mk(1), 'p1.png', null).gicon instanceof GdkPixbuf.Pixbuf &&
         DE.build_file_entry(rect_file, mk(2), 'p2.png', null).gicon === ph_icon, 'LRU evicts #2');
 }
-
 function verify_rules_mounts_and_slots(by_name) {
     const lo = { workarea: WORKAREA, cell_width: 112, cell_height: 108, start_corner: 'top-left', gap: 8 };
     const drop_slots = DG.compute_dropped_file_slots(
@@ -144,6 +133,9 @@ function verify_rules_mounts_and_slots(by_name) {
     const swapped = DG.resolve_tile_slot_drop({ src_id: 'f1', target_col: 0, target_row: 0,
         sorted: [{ id: 'f2' }, { id: 'f1' }], coords: [{ col: 0, row: 0 }, { col: 0, row: 1 }],
         custom_slots: { f2: { col: 0, row: 0 }, stale: { col: 0, row: 0 } } }, lo);
+    const hidden_drop = DG.resolve_tile_slot_drop({ src_id: 'f1', target_col: 2, target_row: 2,
+        sorted: [{ id: 'f1' }], coords: [{ col: 0, row: 0 }], custom_slots: { hidden: { col: 2, row: 2 } } }, lo);
+    const hidpi = DG.compute_grid_positions(1, WORKAREA, 224, 216, 'top-left', 16, null, 32);
     const parsed = ER.parse_uri_list('# c\r\nfile:///a.txt\r\nfile:///b.txt\t10:20\r\nfile:///a.txt\n');
     const win = { minimized: false, showing_on_its_workspace: () => true };
     const wc = { meta_window: null, get_parent: () => ({ visible: true, meta_window: win, get_parent: () => null }) };
@@ -167,9 +159,9 @@ function verify_rules_mounts_and_slots(by_name) {
         auto_slots.length === 2 && auto_slots[0].row === 4 && auto_slots[1].row === 5 && nan_slots.length === 2 &&
         Number.isFinite(nan_slots[0].x) && swapped.f1.col === 0 && swapped.f1.row === 0 && swapped.f2.row === 1 &&
         md.f1.col === 1 && md.f1.row === 0 && `${swapped.stale.col},${swapped.stale.row}` !== '0,0' &&
-        `${md.f2.col},${md.f2.row}` !== '1,1', 'rules & slots');
+        hidden_drop.f1.col === 2 && `${hidden_drop.hidden.col},${hidden_drop.hidden.row}` !== '2,2' &&
+        hidpi[0].x === 32 && hidpi[0].y === 64 && `${md.f2.col},${md.f2.row}` !== '1,1', 'rules & slots');
 }
-
 async function verify_launch_and_gio(tmp_dir) {
     DE.clear_entry_caches();
     const tf = (n) => Gio.File.new_for_path(GLib.build_filenamev([tmp_dir, n]));
@@ -177,32 +169,37 @@ async function verify_launch_and_gio(tmp_dir) {
     const [le, le_hit, le_miss] = [{ name: 't', gicon: null }, { name: 'x', gicon: null }, { name: 'x', gicon: null }];
     for (const [e, txt, mt] of [[le, 'Docs', 100], [le_hit, 'Changed', 100], [le_miss, 'Changed', 200]]) {
         if (e !== le_miss) GLib.file_set_contents(lp, `[Desktop Entry]\nType=Link\nName=${txt}\nURL=https://example.org\n`);
-        DE.parse_desktop_launcher(e, lp, mt);
+        await new Promise((r) => DE.parse_desktop_launcher(e, lp, mt, null, r));
     }
-    const pdata = build_platform_data({ get_startup_notify_id: () => 'tok-42' }, { get_id: () => 'a.desktop' });
+    const ut_info = { get_file_type: () => Gio.FileType.REGULAR, get_content_type: () => 'application/x-desktop',
+        get_is_symlink: () => false, get_attribute_byte_string: () => null, get_attribute_uint64: () => 300,
+        get_attribute_uint32: () => 0o644, get_size: () => 64, get_attribute_string: () => null,
+        get_display_name: () => 'test.desktop', get_icon: () => Gio.ThemedIcon.new('text-x-generic') };
+    const [ut, pdata] = [DE.build_file_entry(tf('test.desktop'), ut_info, 'test.desktop', null),
+        build_platform_data({ get_startup_notify_id: () => 'tok-42' }, { get_id: () => 'a.desktop' })];
     assert(le.link_url === 'https://example.org' && le.name === 'Docs' && le_hit.name === 'Docs' &&
-        le_miss.name === 'Changed' && pdata['activation-token']?.unpack() === 'tok-42' &&
-        pdata['desktop-startup-id']?.unpack() === 'tok-42' &&
+        le_miss.name === 'Changed' && !ut.trusted && ut.name === 'test.desktop' && !ut.link_url &&
+        pdata['activation-token']?.unpack() === 'tok-42' && pdata['desktop-startup-id']?.unpack() === 'tok-42' &&
         FA.is_dbus_unavailable_error(Gio.DBusError.new_for_dbus_error('org.freedesktop.DBus.Error.ServiceUnknown', 'x')) &&
         !FA.is_dbus_unavailable_error(new GLib.Error(Gio.IOErrorEnum, Gio.IOErrorEnum.TIMED_OUT, 't')), 'cache & dbus');
-    const [col_new, src_d, src_c, dst_c] = ['col_new.txt', 'src_d', 'src_c.txt', 'dst_c.txt'].map(tf);
+    const [col_new, src_d, src_c, dst_c, dot_d] = ['col_new.txt', 'src_d', 'src_c.txt', 'dst_c.txt', 'my.dir'].map(tf);
     const [sub_d, dst_d, mov_d, cancel] = [src_d.get_child('sub'), tf('dst_d'), tf('mov_d'), new Gio.Cancellable()];
-    sub_d.make_directory_with_parents(null);
-    GLib.file_set_contents(sub_d.get_child('a.txt').get_path(), 'hello');
-    GLib.file_set_contents(src_c.get_path(), 'cancel-me');
+    sub_d.make_directory_with_parents(null); dot_d.make_directory_with_parents(null);
+    GLib.file_set_contents(sub_d.get_child('a.txt').get_path(), 'hello'); GLib.file_set_contents(src_c.get_path(), 'cancel-me');
     src_d.get_child('lnk').make_symbolic_link(sub_d.get_child('a.txt').get_path(), null);
     const run_gio = (pairs, is_copy) => new Promise((res) => FA.fallback_gio_pairs_async(pairs, is_copy, res));
     const [a_txt, dst_a] = [sub_d.get_child('a.txt'), mov_d.get_child('sub').get_child('a.txt')];
     assert(await run_gio([[src_d, dst_d]], true) && dst_d.get_child('sub').get_child('a.txt').query_exists(null) &&
         GLib.file_test(dst_d.get_child('lnk').get_path(), GLib.FileTest.IS_SYMLINK) && await run_gio([[dst_d, mov_d]], false) &&
         !dst_d.query_exists(null) && dst_a.query_exists(null) && await run_gio([], true) &&
-        !await run_gio([[a_txt, dst_a], [a_txt, col_new]], true), 'GIO');
+        !await run_gio([[a_txt, dst_a], [a_txt, col_new]], true) && await run_gio([[src_c, src_c], [dot_d, dot_d]], true) &&
+        tf('src_c (copy).txt').query_exists(null) && tf('my.dir (copy)').query_exists(null) &&
+        FA.move_uris_to_target([src_d.get_uri()], sub_d.get_uri(), () => {}, true).length === 0, 'GIO');
     let [c_done, fp_files, fp_unavail] = [0, null, 0];
-    FA.fallback_gio_pairs_async([[src_c, dst_c]], true, () => (c_done += 1), cancel);
-    cancel.cancel();
+    FA.fallback_gio_pairs_async([[src_c, dst_c]], true, () => (c_done += 1), cancel); cancel.cancel();
     await new Promise((r) => GLib.timeout_add(GLib.PRIORITY_DEFAULT, 40, () => Boolean(r())));
-    const cmd = build_terminal_cli_command('kitty', '--directory', '/tmp/100%f');
-    const fp_app = { get_executable: () => '/usr/bin/flatpak', launch: (f) => !(fp_files = f) };
+    const [cmd, fp_app] = [build_terminal_cli_command('kitty', '--directory', '/tmp/100%f'),
+        { get_executable: () => '/usr/bin/flatpak', launch: (f) => !(fp_files = f) }];
     launch_terminal_app('kitty.desktop', fp_app, '/tmp/100%f', () => (fp_unavail += 1));
     assert(c_done === 0 && !dst_c.query_exists(null) && FA.move_uris_to_target([src_c.get_uri()],
         Gio.File.new_for_path(tmp_dir).get_uri(), () => (c_done += 1), true, cancel).length === 0 && c_done === 0 &&
@@ -211,45 +208,46 @@ async function verify_launch_and_gio(tmp_dir) {
         Gio.AppInfoCreateFlags.NONE).get_commandline().includes('100%%f') &&
         Array.isArray(fp_files) && fp_files.length === 0 && fp_unavail === 1, 'cancel & terminal');
 }
-
 async function verify_gtk_pages(ext_settings, settings) {
     const [Gtk, Adw] = [(await import('gi://Gtk?version=4.0')).default, (await import('gi://Adw?version=1')).default];
     if (!Gtk.init_check()) return;
-    Adw.init();
-    const [signals, cleanups] = [[], []];
-    let roots = [PP.build_appearance_page(ext_settings, settings, signals, cleanups), PP.build_about_page()];
-    assert(roots[0].get_title() === 'Appearance & Borders' && roots[1].get_title() === 'About & Support' &&
-        cleanups.length === 1, 'GTK4 pages');
-    let found_geom = false;
+    Adw.init(); const [signals, cleanups] = [[], []];
+    const roots = [PP.build_appearance_page(ext_settings, settings, signals, cleanups), PP.build_about_page()];
+    assert(roots[0].get_title() === 'Appearance' && roots[1].get_title() === 'About & Support' && cleanups.length === 1, 'gtk');
+    let [sync_btn, b_exp, a_exp, net_row, pages] = [false, null, null, null, []];
     const walk = (w) => {
-        if (w instanceof Gtk.Button && w.get_label() === 'Sync Border Geometry') found_geom = true;
+        if (w instanceof Adw.PreferencesPage) pages.push(w.get_title());
+        if (w instanceof Gtk.Button && w.get_label() === 'Sync Style Across Suite') sync_btn = true;
+        if (w instanceof Adw.ExpanderRow && w.get_title() === 'Selection &amp; Hover Border') b_exp = w;
+        if (w instanceof Adw.ExpanderRow && w.get_title() === 'Advanced') a_exp = w;
+        if (w instanceof Adw.ActionRow && w.get_title() === 'Show Mounted Network Volumes') net_row = w;
         if (w instanceof Gtk.Label) assert(!(w.get_text() || '').includes('&amp;') &&
             (!w.get_visible() || (w.get_text() || '').trim().length > 0), 'lbl');
         for (let c = w?.get_first_child?.(); c; c = c.get_next_sibling?.()) walk(c);
     };
     for (const r of roots) walk(r);
-    assert(found_geom, 'Sync Border Geometry button');
+    assert(sync_btn && b_exp?.show_enable_switch && b_exp.enable_expansion && b_exp.expanded, 'border');
+    settings.set_show_selection_border(false); assert(!b_exp.enable_expansion && !b_exp.expanded, 'collapse');
+    settings.set_show_selection_border(true); assert(b_exp.enable_expansion, 're-enable');
     try {
         const gres = '/usr/share/gnome-shell/org.gnome.Shell.Extensions.src.gresource';
         if (Gio.File.new_for_path(gres).query_exists(null)) {
-            Gio.resources_register(Gio.Resource.load(gres));
-            const { default: SP } = await import('../shell/prefs.js');
-            roots = [new Adw.PreferencesWindow()];
-            Object.create(SP.prototype, { getSettings: { value: () => ext_settings } }).fillPreferencesWindow(roots[0]);
-            for (const r of roots) walk(r);
+            Gio.resources_register(Gio.Resource.load(gres)); pages = [];
+            const { default: SP } = await import('../shell/prefs.js'); const win = new Adw.PreferencesWindow();
+            Object.create(SP.prototype, { getSettings: { value: () => ext_settings } }).fillPreferencesWindow(win);
+            walk(win); assert(pages.join('|') === 'Desktop|Appearance|About & Support' && a_exp && !a_exp.expanded &&
+                net_row?.sensitive && net_row?.visible, '3 tabs & advanced');
+            settings.set_show_volumes(false); assert(!net_row.sensitive && !net_row.visible, 'net off');
+            settings.set_show_volumes(true); assert(net_row.sensitive && net_row.visible, 'net on'); win.destroy();
         }
     } catch (e) { if (String(e).includes('Verification failed')) throw e; }
-    for (const [obj, sig] of signals) obj.disconnect(sig);
-    for (const fn of cleanups) fn();
+    for (const [obj, sig] of signals) obj.disconnect(sig); for (const fn of cleanups) fn();
 }
-
 const env = create_test_environment();
 try {
     verify_settings_and_clamps(env.settings, env.tmp_dir, env.mem_backend);
     verify_rules_mounts_and_slots(verify_sorting_and_grid(env.settings, env.ext_settings));
     await verify_styles_and_thumb_lru(env.tmp_dir, env.settings);
-    await verify_launch_and_gio(env.tmp_dir);
-    await verify_gtk_pages(env.ext_settings, env.settings);
+    await verify_launch_and_gio(env.tmp_dir); await verify_gtk_pages(env.ext_settings, env.settings);
 } finally { rm_rf(env.tmp_dir); }
-env.settings.destroy();
-print('OK: the headless behavioural suite passed.');
+env.settings.destroy(); print('OK: the headless behavioural suite passed.');

@@ -14,7 +14,7 @@ const BOOL_KEYS = Object.freeze([
 ]);
 
 const UINT_BOUNDS = Object.freeze({
-    'border-width': [0, 8],
+    'border-width': [1, 8],
     'border-radius': [0, 24],
 });
 
@@ -165,29 +165,24 @@ export class ExtensionSettings {
     }
 
     reset_defaults() {
-        this.ext.delay();
-        try {
-            this.set_icon_size('standard');
-            this.set_start_corner('top-left');
-            this.set_arrange_order('NAME');
-            this.set_sort_special_folders(false);
-            this.set_show_home(true);
-            this.set_show_trash(true);
-            this.set_show_volumes(true);
-            this.set_show_network_volumes(false);
-            this.set_show_hidden_files(false);
-            this.set_show_link_emblem(true);
-            this.set_dark_text_in_labels(false);
-            this.set_single_click_open(false);
-            this.set_multi_monitor(false);
-            this.set_show_selection_border(true);
-            this.set_border_width(2);
-            this.set_border_radius(12);
-            this.set_border_color_rgba('rgb(255,0,0)');
-            this.clear_icon_positions();
-        } finally {
-            this.ext.apply();
-        }
+        this.set_icon_size('standard');
+        this.set_start_corner('top-left');
+        this.set_arrange_order('NAME');
+        this.set_sort_special_folders(false);
+        this.set_show_home(true);
+        this.set_show_trash(true);
+        this.set_show_volumes(true);
+        this.set_show_network_volumes(false);
+        this.set_show_hidden_files(false);
+        this.set_show_link_emblem(true);
+        this.set_dark_text_in_labels(false);
+        this.set_single_click_open(false);
+        this.set_multi_monitor(false);
+        this.set_show_selection_border(true);
+        this.set_border_width(2);
+        this.set_border_radius(12);
+        this.set_border_color_rgba('rgb(255,0,0)');
+        this.clear_icon_positions();
     }
 
     destroy() {

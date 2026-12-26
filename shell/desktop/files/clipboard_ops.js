@@ -5,9 +5,12 @@ import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
 import Meta from 'gi://Meta';
 import St from 'gi://St';
-import { format_gnome_copied_files, next_unique_name, parse_gnome_copied_files,
-    parse_uri_list, screenshot_filename } from '../../../core/desktop/clipboard_rules.js';
+import {
+    format_gnome_copied_files, next_unique_name, parse_gnome_copied_files,
+    parse_uri_list, screenshot_filename,
+} from '../../../core/desktop/clipboard_rules.js';
 import { fallback_gio_pairs_async } from './file_actions.js';
+import { list_dir_entries_async, run_bounded } from './gio_traverse.js';
 
 const GNOME_COPIED_MIME = 'x-special/gnome-copied-files';
 const PASTE_MIMES = Object.freeze([GNOME_COPIED_MIME, 'text/uri-list', 'image/png']);
@@ -48,6 +51,7 @@ export function bind_clipboard_owner(on_cut_change) {
     });
     return () => {
         _on_cut_change = null;
+        _cut_uris.clear();
         try {
             sel.disconnect(id);
         } catch (_e) {
@@ -73,79 +77,57 @@ export function has_pasteable_clipboard() {
     return PASTE_MIMES.some((m) => mimes.includes(m));
 }
 
-function enum_dir_entries_async(dir, attrs, flags, cancel, on_item, on_end) {
-    dir.enumerate_children_async(attrs, flags, GLib.PRIORITY_DEFAULT, cancel, (s, er) => {
-        if (cancel?.is_cancelled()) return undefined;
-        let en;
-        try {
-            en = s.enumerate_children_finish(er);
-        } catch (_e) {
-            on_end(false);
-            return undefined;
-        }
-        let ok = true;
-        const step = () => {
-            en.next_files_async(32, GLib.PRIORITY_DEFAULT, cancel, (es, nr) => {
-                let list = [];
-                try {
-                    list = es.next_files_finish(nr) || [];
-                } catch (_e) {
-                    ok = false;
-                }
-                if (cancel?.is_cancelled() || list.length === 0) {
-                    es.close_async(GLib.PRIORITY_DEFAULT, null, null);
-                    if (!cancel?.is_cancelled()) on_end(ok);
-                    return;
-                }
-                let rem = list.length;
-                for (const info of list) {
-                    on_item(dir.get_child(info.get_name()), info, (item_ok) => {
-                        ok = ok && item_ok;
-                        if ((rem -= 1) === 0) step();
-                    });
-                }
-            });
-        };
-        step();
-        return undefined;
-    });
-}
-
 function read_dir_names_async(dir, cancel, cb) {
-    const names = new Set();
-    enum_dir_entries_async(dir, 'standard::name', Gio.FileQueryInfoFlags.NONE, cancel,
-        (_child, info, next) => next(Boolean(names.add(info.get_name()))), () => cb(names));
+    list_dir_entries_async(dir, 'standard::name', Gio.FileQueryInfoFlags.NONE, 64, cancel, (_ok, items) => {
+        const names = new Set();
+        for (const [, info] of items) names.add(info.get_name());
+        cb(names);
+    });
 }
 
 function paste_uris_to_dir(dst_dir, action, uris, cancel, on_done) {
     const is_cut = action === 'cut';
-    const fail_empty = () => {
-        if (is_cut) clear_cut_clipboard();
-        on_done?.(false);
-    };
-    if (uris.length === 0) return fail_empty();
-    read_dir_names_async(dst_dir, cancel, (existing) => {
-        if (cancel?.is_cancelled()) return undefined;
-        const pairs = [];
-        for (const u of uris) {
-            const src = Gio.File.new_for_uri(u);
-            if (dst_dir.equal(src) || dst_dir.has_prefix(src)) {
-                console.warn(`[desk] Skipping recursive paste of ${u} into ${dst_dir.get_uri()}`);
-                continue;
-            }
-            const base = src.get_basename();
-            if (!base || (is_cut && src.get_parent()?.equal(dst_dir))) continue;
-            const target = is_cut && !existing.has(base) ? base : next_unique_name(base, existing);
-            existing.add(target);
-            pairs.push([src, dst_dir.get_child(target)]);
+    if (uris.length === 0) return on_done?.(false);
+    const srcs = [];
+    for (const u of uris) {
+        const src = Gio.File.new_for_uri(u);
+        if (dst_dir.equal(src) || dst_dir.has_prefix(src)) {
+            console.warn(`[desk] Skipping recursive paste of ${u} into ${dst_dir.get_uri()}`);
+            continue;
         }
-        if (pairs.length === 0) return fail_empty();
-        fallback_gio_pairs_async(pairs, !is_cut, (ok) => {
+        const base = src.get_basename();
+        if (!base || (is_cut && src.get_parent()?.equal(dst_dir))) continue;
+        srcs.push([src, base]);
+    }
+    if (srcs.length === 0) return on_done?.(false);
+    read_dir_names_async(dst_dir, cancel, (existing) => {
+        if (cancel?.is_cancelled()) return;
+        const is_dirs = new Array(srcs.length).fill(false);
+        run_bounded(srcs.map((s, i) => [s[0], i]), 4, ([src, idx], next) => {
+            src.query_info_async('standard::type', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
+                GLib.PRIORITY_DEFAULT, cancel, (f, res) => {
+                    try {
+                        is_dirs[idx] = f.query_info_finish(res).get_file_type() === Gio.FileType.DIRECTORY;
+                    } catch (_e) {
+                        is_dirs[idx] = false;
+                    }
+                    next(true);
+                });
+        }, () => {
             if (cancel?.is_cancelled()) return;
-            if (is_cut) clear_cut_clipboard();
-            on_done?.(ok);
+            const pairs = [];
+            for (let i = 0; i < srcs.length; i += 1) {
+                const [src, base] = srcs[i];
+                const target = is_cut && !existing.has(base) ? base : next_unique_name(base, existing, !is_dirs[i]);
+                existing.add(target);
+                pairs.push([src, dst_dir.get_child(target)]);
+            }
+            fallback_gio_pairs_async(pairs, !is_cut, (ok) => {
+                if (cancel?.is_cancelled()) return;
+                if (is_cut && ok) clear_cut_clipboard();
+                on_done?.(ok);
+            }, cancel);
         }, cancel);
-        return undefined;
     });
     return undefined;
 }
@@ -188,13 +170,7 @@ export function paste_from_clipboard_async(dest_dir, cancel, on_done) {
 
 function run_entry_batch(targets, cancel, on_done, fn) {
     if (targets.length === 0 || cancel?.is_cancelled()) return on_done?.(false);
-    let [left, all_ok] = [targets.length, true];
-    for (const entry of targets) {
-        fn(entry, (ok) => {
-            all_ok = all_ok && ok;
-            if ((left -= 1) === 0 && !cancel?.is_cancelled()) on_done?.(all_ok);
-        });
-    }
+    run_bounded(targets, 4, fn, (ok) => !cancel?.is_cancelled() && on_done?.(ok), cancel);
     return undefined;
 }
 
@@ -228,22 +204,31 @@ function delete_tree_safe_async(file, cancel, cb) {
                 return;
             }
         }
-        enum_dir_entries_async(file, 'standard::name', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, cancel,
-            (child, _info, next) => delete_tree_safe_async(child, cancel, next),
-            (ok) => {
-                if (!ok || cancel?.is_cancelled()) {
-                    if (!cancel?.is_cancelled()) cb(false);
-                    return;
+        list_dir_entries_async(file, 'standard::name,standard::type', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
+            64, cancel, (enum_ok, items) => {
+                const [files, dirs] = [[], []];
+                for (const [child, info] of items) {
+                    if (info.get_file_type() === Gio.FileType.DIRECTORY) dirs.push(child);
+                    else files.push(child);
                 }
-                file.delete_async(GLib.PRIORITY_DEFAULT, cancel, (df, dr) => {
-                    if (cancel?.is_cancelled()) return;
-                    try {
-                        df.delete_finish(dr);
-                        cb(true);
-                    } catch (_e) {
-                        cb(false);
+                const finish = (ok) => {
+                    if (!ok || cancel?.is_cancelled()) {
+                        if (!cancel?.is_cancelled()) cb(false);
+                        return;
                     }
-                });
+                    file.delete_async(GLib.PRIORITY_DEFAULT, cancel, (df, dr) => {
+                        if (cancel?.is_cancelled()) return;
+                        try {
+                            df.delete_finish(dr);
+                            cb(true);
+                        } catch (_e) {
+                            cb(false);
+                        }
+                    });
+                };
+                run_bounded(files, 2, (c, next) => delete_tree_safe_async(c, cancel, next),
+                    (f_ok) => run_bounded(dirs, 1, (d, next) => delete_tree_safe_async(d, cancel, next),
+                        (d_ok) => finish(enum_ok && f_ok && d_ok), cancel), cancel);
             });
     });
 }

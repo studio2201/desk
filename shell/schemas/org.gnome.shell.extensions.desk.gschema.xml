@@ -72,11 +72,13 @@
       <description>Draw a Tile/Dock accent border around selected and hovered desktop icon tiles.</description>
     </key>
     <key name="border-width" type="u">
+      <range min="1" max="8"/>
       <default>2</default>
       <summary>Selection and hover border thickness in pixels</summary>
-      <description>Border thickness for selected and hovered desktop icon tiles (0-8 px).</description>
+      <description>Border thickness for selected and hovered desktop icon tiles (1-8 px).</description>
     </key>
     <key name="border-radius" type="u">
+      <range min="0" max="24"/>
       <default>12</default>
       <summary>Desktop tile corner radius in pixels</summary>
       <description>Corner rounding for desktop icon tiles (0-24 px).</description>

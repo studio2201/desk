@@ -3,6 +3,8 @@
 
 import GLib from 'gi://GLib';
 import Gio from 'gi://Gio';
+import { is_self_or_descendant_path, next_unique_name } from '../../../core/desktop/clipboard_rules.js';
+import { is_cancelled_err, list_dir_entries_async, run_bounded } from './gio_traverse.js';
 
 const NAUTILUS_DBUS = Object.freeze([
     'org.gnome.Nautilus', '/org/gnome/Nautilus/FileOperations2', 'org.gnome.Nautilus.FileOperations2',
@@ -14,10 +16,6 @@ const DBUS_UNAVAILABLE_CODES = Object.freeze([
 
 export function is_dbus_unavailable_error(err) {
     return DBUS_UNAVAILABLE_CODES.some((code) => err?.matches?.(Gio.DBusError, code));
-}
-
-function is_cancelled_err(err, cancel) {
-    return Boolean(cancel?.is_cancelled() || err?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED));
 }
 
 export function create_new_folder_async(desk_path, on_done, cancel = null) {
@@ -39,56 +37,20 @@ export function create_new_folder_async(desk_path, on_done, cancel = null) {
     try_idx(1);
 }
 
-function walk_dir_batches(dir, attrs, flags, batch_size, cancel, on_item, on_end) {
-    dir.enumerate_children_async(attrs, flags, GLib.PRIORITY_DEFAULT, cancel, (src, eres) => {
-        let enumerator;
-        try {
-            enumerator = src.enumerate_children_finish(eres);
-        } catch (err) {
-            if (!is_cancelled_err(err, cancel)) console.warn(`[desk] Enumerate failed for ${dir.get_uri()}: ${err.message}`);
-            on_end(false);
-            return;
-        }
-        let ok = true;
-        const step = () => {
-            enumerator.next_files_async(batch_size, GLib.PRIORITY_DEFAULT, cancel, (esrc, nres) => {
-                let infos = [];
-                try {
-                    infos = esrc.next_files_finish(nres) || [];
-                } catch (err) {
-                    if (!is_cancelled_err(err, cancel)) console.warn(`[desk] Batch read failed: ${err.message}`);
-                    ok = false;
-                }
-                if (cancel?.is_cancelled() || infos.length === 0) {
-                    esrc.close_async(GLib.PRIORITY_DEFAULT, null, null);
-                    on_end(!cancel?.is_cancelled() && ok);
-                    return;
-                }
-                let left = infos.length;
-                for (const info of infos) {
-                    on_item(dir.get_child(info.get_name()), info, (item_ok) => {
-                        ok = ok && item_ok;
-                        if ((left -= 1) === 0) step();
-                    });
-                }
-            });
-        };
-        step();
-    });
-}
-
 function empty_trash_via_gio(batch_size, on_done, cancel) {
     const trash = Gio.File.new_for_uri('trash:///');
-    walk_dir_batches(trash, 'standard::name', Gio.FileQueryInfoFlags.NONE, batch_size, cancel, (child, _info, next) => {
-        child.delete_async(GLib.PRIORITY_DEFAULT, cancel, (df, dres) => {
-            try {
-                df.delete_finish(dres);
-            } catch (e) {
-                if (!is_cancelled_err(e, cancel)) console.warn(`[desk] Trash delete failed: ${e.message}`);
-            }
-            next(!cancel?.is_cancelled());
-        });
-    }, () => !cancel?.is_cancelled() && on_done?.());
+    list_dir_entries_async(trash, 'standard::name', Gio.FileQueryInfoFlags.NONE, batch_size, cancel, (_ok, items) => {
+        run_bounded(items, 4, ([child], next) => {
+            child.delete_async(GLib.PRIORITY_DEFAULT, cancel, (df, dres) => {
+                try {
+                    df.delete_finish(dres);
+                } catch (e) {
+                    if (!is_cancelled_err(e, cancel)) console.warn(`[desk] Trash delete failed: ${e.message}`);
+                }
+                next(!cancel?.is_cancelled());
+            });
+        }, () => !cancel?.is_cancelled() && on_done?.(), cancel);
+    });
 }
 
 export function empty_trash_async(batch_size, on_done, cancel = null) {
@@ -116,27 +78,32 @@ function transfer_dir_recursive_async(src, dst, is_move, cb, cancel) {
             cb(false);
             return;
         }
-        walk_dir_batches(src, 'standard::name,standard::type', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, 32,
-            cancel, (cs, info, next) => {
-                const cd = dst.get_child(info.get_name());
-                if (info.get_file_type() === Gio.FileType.DIRECTORY) {
-                    transfer_dir_recursive_async(cs, cd, is_move, next, cancel);
-                } else transfer_single_gio_async(cs, cd, !is_move, next, cancel);
-            },
-            (ok) => {
-                if (cancel?.is_cancelled() || !is_move || !ok) {
-                    cb(!cancel?.is_cancelled() && ok);
-                    return;
+        list_dir_entries_async(src, 'standard::name,standard::type', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS, 64,
+            cancel, (enum_ok, items) => {
+                const [files, dirs] = [[], []];
+                for (const [cs, info] of items) {
+                    const pair = [cs, dst.get_child(info.get_name())];
+                    if (info.get_file_type() === Gio.FileType.DIRECTORY) dirs.push(pair);
+                    else files.push(pair);
                 }
-                src.delete_async(GLib.PRIORITY_DEFAULT, cancel, (rf, dres) => {
-                    try {
-                        rf.delete_finish(dres);
-                    } catch (e) {
-                        ok = false;
-                        if (!is_cancelled_err(e, cancel)) console.warn(`[desk] rmdir: ${e.message}`);
-                    }
-                    cb(!cancel?.is_cancelled() && ok);
-                });
+                const finish_dir = (ok) => {
+                    if (cancel?.is_cancelled() || !is_move || !ok) return cb(!cancel?.is_cancelled() && ok);
+                    src.delete_async(GLib.PRIORITY_DEFAULT, cancel, (rf, dres) => {
+                        let r_ok = ok;
+                        try {
+                            rf.delete_finish(dres);
+                        } catch (e) {
+                            r_ok = false;
+                            if (!is_cancelled_err(e, cancel)) console.warn(`[desk] rmdir: ${e.message}`);
+                        }
+                        cb(!cancel?.is_cancelled() && r_ok);
+                    });
+                    return undefined;
+                };
+                run_bounded(files, 2, ([cs, cd], next) => transfer_single_gio_async(cs, cd, !is_move, next, cancel),
+                    (f_ok) => run_bounded(dirs, 1,
+                        ([cs, cd], next) => transfer_dir_recursive_async(cs, cd, is_move, next, cancel),
+                        (d_ok) => finish_dir(enum_ok && f_ok && d_ok), cancel), cancel);
             });
     });
 }
@@ -166,18 +133,51 @@ function transfer_single_gio_async(src, dst, is_copy, cb, cancel) {
         (f, res) => on_finish('move', () => f.move_finish(res)));
 }
 
+function resolve_same_dir_copies(pairs, cancel, cb) {
+    const parents = new Map();
+    for (const [src, dst] of pairs) {
+        const parent = src.equal(dst) ? dst.get_parent() : null;
+        if (parent) parents.set(parent.get_uri(), parent);
+    }
+    if (parents.size === 0) return cb(pairs);
+    const dir_info = new Map();
+    run_bounded(Array.from(parents.entries()), 4, ([uri, parent], next) => {
+        list_dir_entries_async(parent, 'standard::name,standard::type', Gio.FileQueryInfoFlags.NOFOLLOW_SYMLINKS,
+            64, cancel, (_ok, items) => {
+                const [taken, dirs] = [new Set(), new Set()];
+                for (const [, info] of items) {
+                    const n = info.get_name();
+                    taken.add(n);
+                    if (info.get_file_type() === Gio.FileType.DIRECTORY) dirs.add(n);
+                }
+                dir_info.set(uri, { taken, dirs });
+                next(true);
+            });
+    }, () => {
+        const out = pairs.map(([src, dst]) => {
+            const parent = src.equal(dst) ? dst.get_parent() : null;
+            const meta = parent ? dir_info.get(parent.get_uri()) : null;
+            if (!meta) return [src, dst];
+            const base = src.get_basename() || '';
+            const uniq = next_unique_name(base, meta.taken, !meta.dirs.has(base));
+            meta.taken.add(uniq);
+            return [src, parent.get_child(uniq)];
+        });
+        cb(out);
+    }, cancel);
+    return undefined;
+}
+
 export function fallback_gio_pairs_async(pairs, is_copy, on_done, cancel = null) {
-    let pending = pairs.length;
-    if (pending === 0) {
+    if (pairs.length === 0) {
         if (!cancel?.is_cancelled()) on_done?.(true);
         return;
     }
-    let all_ok = true;
-    const done_one = (ok) => {
-        all_ok = all_ok && Boolean(ok);
-        if ((pending -= 1) === 0 && !cancel?.is_cancelled()) on_done?.(all_ok);
-    };
-    for (const [src, dst] of pairs) transfer_single_gio_async(src, dst, is_copy, done_one, cancel);
+    const exec = (resolved) => run_bounded(resolved, 4,
+        ([src, dst], next) => transfer_single_gio_async(src, dst, is_copy, next, cancel),
+        (ok) => !cancel?.is_cancelled() && on_done?.(ok), cancel);
+    if (is_copy && pairs.some(([s, d]) => s.equal(d))) resolve_same_dir_copies(pairs, cancel, exec);
+    else exec(pairs);
 }
 
 function dispatch_dbus_transfer(pairs, target_uri, is_copy, on_done, cancel) {
@@ -202,11 +202,11 @@ function dispatch_dbus_transfer(pairs, target_uri, is_copy, on_done, cancel) {
         });
 }
 
-function transfer_uris_async(source_uris, target_uri, is_copy, on_done, cancel = null) {
+export function move_uris_to_target(source_uris, target_uri, on_done, is_copy = false, cancel = null) {
     if (!Array.isArray(source_uris) || !target_uri || cancel?.is_cancelled()) return [];
-    const [valid, pairs] = [[], []];
-    const is_trash = target_uri === 'trash:///';
-    let [trash_pending, trash_ok, dst_dir] = [0, true, null];
+    const [valid, pairs, trash_srcs] = [[], [], []];
+    const [copy, is_trash] = [Boolean(is_copy), target_uri === 'trash:///'];
+    let dst_dir = null;
     try {
         if (!is_trash) dst_dir = Gio.File.new_for_uri(target_uri);
     } catch (err) {
@@ -217,35 +217,28 @@ function transfer_uris_async(source_uris, target_uri, is_copy, on_done, cancel =
         if (!u || u === target_uri) continue;
         try {
             const src = Gio.File.new_for_uri(u);
-            if (is_trash) {
-                trash_pending += 1;
-                src.trash_async(GLib.PRIORITY_DEFAULT, cancel, (f, tres) => {
-                    let ok = false;
-                    try {
-                        ok = Boolean(f.trash_finish(tres));
-                    } catch (err) {
-                        if (!is_cancelled_err(err, cancel)) console.warn(`[desk] Failed to trash ${u}: ${err.message}`);
-                    }
-                    trash_ok = trash_ok && ok;
-                    if ((trash_pending -= 1) === 0 && !cancel?.is_cancelled()) on_done?.(trash_ok);
-                });
-                valid.push(u);
-                continue;
-            }
+            if (is_trash) { trash_srcs.push([u, src]); valid.push(u); continue; }
+            if (dst_dir.equal(src) || dst_dir.has_prefix(src) ||
+                is_self_or_descendant_path(src.get_path(), dst_dir.get_path())) continue;
             const base = src.get_basename();
             if (!base) continue;
             const dst = dst_dir.get_child(base);
-            if ((!is_copy && (src.equal(dst) || src.get_parent()?.equal(dst_dir))) || (is_copy && src.equal(dst))) continue;
+            if (!copy && (src.equal(dst) || src.get_parent()?.equal(dst_dir))) continue;
             valid.push(u);
             pairs.push([src, dst]);
         } catch (err) {
             console.warn(`[desk] Skipping invalid source URI ${u}: ${err.message}`);
         }
     }
-    if (pairs.length > 0) dispatch_dbus_transfer(pairs, target_uri, is_copy, on_done, cancel);
+    if (trash_srcs.length > 0) {
+        run_bounded(trash_srcs, 4, ([u, src], next) => src.trash_async(GLib.PRIORITY_DEFAULT, cancel, (f, tres) => {
+            let ok = false;
+            try { ok = Boolean(f.trash_finish(tres)); } catch (err) {
+                if (!is_cancelled_err(err, cancel)) console.warn(`[desk] Failed to trash ${u}: ${err.message}`);
+            }
+            next(ok);
+        }), (ok) => !cancel?.is_cancelled() && on_done?.(ok), cancel);
+    }
+    if (pairs.length > 0) dispatch_dbus_transfer(pairs, target_uri, copy, on_done, cancel);
     return valid;
-}
-
-export function move_uris_to_target(source_uris, target_uri, on_done, is_copy = false, cancel = null) {
-    return transfer_uris_async(source_uris, target_uri, Boolean(is_copy), on_done, cancel);
 }

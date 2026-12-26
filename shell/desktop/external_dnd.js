@@ -17,19 +17,22 @@ function is_fm_absent(err) {
     );
 }
 
-export function refresh_file_manager_cache(cache) {
+export function refresh_file_manager_cache(cache, cancel = null) {
+    if (cancel?.is_cancelled()) return;
     try {
         Gio.DBus.session.call(
             'org.freedesktop.FileManager1', '/org/freedesktop/FileManager1',
             'org.freedesktop.DBus.Properties', 'GetAll',
             new GLib.Variant('(s)', ['org.freedesktop.FileManager1']),
-            new GLib.VariantType('(a{sv})'), Gio.DBusCallFlags.NO_AUTO_START, 400, null,
+            new GLib.VariantType('(a{sv})'), Gio.DBusCallFlags.NO_AUTO_START, 400, cancel,
             (conn, res) => {
+                if (cancel?.is_cancelled()) return;
                 try {
                     const [props] = conn.call_finish(res).deepUnpack();
                     cache.win_map = props.OpenWindowsWithLocations
                         ? props.OpenWindowsWithLocations.deepUnpack() : {};
                 } catch (err) {
+                    if (cancel?.is_cancelled() || err?.matches?.(Gio.IOErrorEnum, Gio.IOErrorEnum.CANCELLED)) return;
                     cache.win_map = {};
                     if (!is_fm_absent(err)) {
                         console.warn(`[desk] FileManager1 GetAll failed: ${err.message}`);

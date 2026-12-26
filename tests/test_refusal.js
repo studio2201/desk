@@ -112,7 +112,7 @@ function verify_boundaries_and_invariants() {
         'shell/desktop/icon_tile.js', 'shell/desktop/context_menu.js', 'shell/desktop/files/clipboard_ops.js',
         'shell/desktop/files/file_scanner.js', 'shell/desktop/files/desktop_entries.js',
         'shell/desktop/files/file_actions.js', 'shell/desktop/files/file_dialogs.js',
-        'shell/desktop/files/desktop_launch.js', 'shell/ui/settings/appearance_page.js',
+        'shell/desktop/files/gio_traverse.js', 'shell/desktop/files/desktop_launch.js', 'shell/ui/settings/appearance_page.js',
         'shell/ui/settings/about_page.js', 'metadata.json',
         'shell/schemas/org.gnome.shell.extensions.desk.gschema.xml',
     ];
@@ -125,8 +125,12 @@ function verify_boundaries_and_invariants() {
         'https://ubermetroid.github.io/tuition-not-coffee',
         'Derived from Desktop Icons NG', '_backgroundGroup', '[desk] rescan-debounce',
         '"51"', '"settings-schema": "org.gnome.shell.extensions.desk"',
-        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.10.2',
-        '"name": "Studio 2201: Desk (Desktop Icons)"', 'Sync Color Across Suite', 'sync_color_across_suite',
+        'name="icon-size"', 'name="start-corner"', 'name="arrange-order"', 'v1.10.3',
+        '<range min="1" max="8"/>', '<range min="0" max="24"/>',
+        'notify::scale-factor', 'sync_canvas_workareas', '[desk] tile-drag-end', 'try_open_dialog',
+        'load_contents_async', 'new_from_keyfile', 'is_launcher && trusted',
+        '"name": "Studio 2201: Desk (Desktop Icons)"', 'Sync Style Across Suite', 'sync_color_across_suite',
+        'Selection &amp; Hover Border', 'Layout &amp; Sorting', 'Adw.ExpanderRow',
         'this.unload_theme()', 'load_stylesheet(file)', 'Support &amp; Community',
         'Clutter.ClickGesture', 'should-handle-sequence', 'may-recognize', 'Clutter.EventPhase',
         'Open in Terminal', 'DND.makeDraggable', 'name="icon-positions"',
@@ -137,12 +141,17 @@ function verify_boundaries_and_invariants() {
         'desk-drop-preview', 'Main.xdndHandler', 'SELECTION_DND', 'read_external_dnd_uris', 'set_drop_hover',
         'parse_gnome_copied_files', 'resolve_multi_drag_slots', 'DesktopSelection', 'write_files_to_clipboard',
         'paste_from_clipboard_async', 'open_rename_dialog', 'open_confirm_delete_dialog', 'open_properties_dialog',
-        'sync_geometry_across_suite', 'Sync Border Geometry', 'set_cut',
+        'sync_geometry_across_suite', 'Reset to Defaults', 'set_cut',
     ];
     for (const req of reqs) assert(combined.includes(req), `Missing invariant: ${req}`);
     assert(!combined.includes('Rust installer') && !combined.includes('cargo install'), 'No Rust CLI reference');
+    assert(!combined.includes('Dock dock') && !combined.includes('Grid Red accent border'), 'No stale UI copy');
     assert(!combined.includes('is_destroyed'), 'No nonexistent Clutter/St is_destroyed()');
     assert(!/vertical\s*:/.test(combined), 'No GNOME <48 St.BoxLayout vertical property');
+    assert(!read_text(GLib.build_filenamev([REPO_ROOT, 'core/ui/settings/gsettings.js'])).includes('.delay('),
+        'No irreversible Gio.Settings.delay()');
+    assert(read_text(GLib.build_filenamev([REPO_ROOT, 'shell/desktop/desktop_dnd.js'])).includes(
+        'find_open_file_manager_target_at'), 'desktop_dnd imports find_open_file_manager_target_at');
     for (const rel of ['shell/ui/settings/prefs_pages.js',
         'shell/ui/settings/appearance_page.js', 'shell/ui/settings/about_page.js']) {
         assert(!/new Gtk\.Label\(\{[^}]*&amp;/s.test(read_text(GLib.build_filenamev([REPO_ROOT, rel]))),

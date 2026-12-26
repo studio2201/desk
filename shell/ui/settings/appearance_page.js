@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Libadwaita Appearance & Borders page for Desk icon labels and accent border styling.
+// Libadwaita Appearance page for Desk icon labels and accent border styling.
 
 import Adw from 'gi://Adw';
 import GLib from 'gi://GLib';
@@ -23,12 +23,12 @@ function match_border_preset(color) {
 
 function build_label_group(settings) {
     const group = new Adw.PreferencesGroup({
-        title: 'Icon Label Contrast &amp; Wallpaper Readability',
-        description: 'Adjust desktop icon caption colors for dark or bright wallpapers',
+        title: 'Icon Labels',
+        description: 'Adjust icon caption contrast for dark or bright wallpapers',
     });
     const [row, switch_widget] = make_switch_row(
         'Dark Text in Icon Labels',
-        'Render dark text with a light halo instead of white text with a dark shadow',
+        'Use dark text with a light halo for bright wallpapers',
         settings.dark_text_in_labels(),
         (v) => settings.set_dark_text_in_labels(v),
     );
@@ -36,20 +36,10 @@ function build_label_group(settings) {
     return { group, switch_widget };
 }
 
-function build_border_switch_row(settings) {
-    const [row, switch_widget] = make_switch_row(
-        'Show Selection &amp; Hover Border Ring',
-        'Draw a high-contrast accent border around hovered and selected desktop icons',
-        settings.show_selection_border(),
-        (v) => settings.set_show_selection_border(v),
-    );
-    return { row, switch_widget };
-}
-
 function build_border_color_row(settings) {
     const row = new Adw.ActionRow({
         title: 'Accent Border Color',
-        subtitle: 'Pick a custom RGBA color or select a 1-click Tile/Dock preset below',
+        subtitle: 'Pick a custom RGBA color',
     });
     const rgba = new Gdk.RGBA();
     if (!rgba.parse(settings.border_color_rgba())) rgba.parse('rgb(255,0,0)');
@@ -66,7 +56,7 @@ function build_preset_row(settings, color_button) {
     const init_idx = match_border_preset(settings.border_color_rgba());
     const combo = make_combo_row(
         'Quick Color Presets',
-        'One-click color presets matching Tile and Dock accent borders',
+        'Match Tile, Dock, and Grid accent presets',
         preset_labels,
         init_idx >= 0 ? init_idx : BORDER_PRESETS.length,
         (idx) => {
@@ -81,76 +71,63 @@ function build_preset_row(settings, color_button) {
     return { row: combo, combo };
 }
 
-function make_suite_sync_row(title, subtitle, btn_label, timer_name, on_sync, clear_list) {
-    const row = new Adw.ActionRow({ title, subtitle });
-    const button = new Gtk.Button({ label: btn_label, valign: Gtk.Align.CENTER, css_classes: ['pill'] });
-    let reset_id = 0;
-    const clear_reset = () => {
-        if (reset_id !== 0) {
-            GLib.Source.remove(reset_id);
-            reset_id = 0;
-        }
-    };
-    button.connect('clicked', () => {
-        const count = on_sync();
-        button.set_label(`Synced (${count})`);
-        clear_reset();
-        reset_id = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 3, () => {
-            reset_id = 0;
-            button.set_label(btn_label);
-            return GLib.SOURCE_REMOVE;
-        });
-        GLib.Source.set_name_by_id(reset_id, timer_name);
-    });
-    row.connect('unmap', clear_reset);
-    clear_list.push(clear_reset);
-    row.add_suffix(button);
-    row.activatable_widget = button;
-    return row;
-}
-
-function build_suite_sync_rows(ext_settings, settings, cleanups = null) {
-    const clear_list = [];
-    const color_row = make_suite_sync_row(
-        'Sync Color Across Suite',
-        'Apply this accent border color to all installed Studio 2201 extensions (Grid, Tile, Dock, Desk, Tray)',
-        'Sync Suite Color',
-        '[desk] suite-sync-reset',
-        () => sync_color_across_suite(settings.border_color_rgba()),
-        clear_list,
-    );
-    const geom_row = make_suite_sync_row(
-        'Sync Border Geometry',
-        'Apply border width and corner radius across Studio 2201 extensions (Grid, Tile, Dock, Desk)',
-        'Sync Border Geometry',
-        '[desk] suite-geom-reset',
-        () => sync_geometry_across_suite(ext_settings.get_uint('border-width'), ext_settings.get_uint('border-radius')),
-        clear_list,
-    );
-    cleanups?.push(() => {
-        for (const fn of clear_list) fn();
-    });
-    return [color_row, geom_row];
-}
-
 function build_border_metric_rows(settings) {
     const [width_row, width_spin] = make_spin_row(
         'Border Width (px)',
-        'Thickness of the selection and hover border ring (0–8 px, default 2 px)',
-        settings.border_width(), 0, 8, 1, (v) => settings.set_border_width(v),
+        'Ring thickness (1–8 px)',
+        settings.border_width(), 1, 8, 1, (v) => settings.set_border_width(v),
     );
     const [radius_row, radius_spin] = make_spin_row(
         'Border Corner Radius (px)',
-        'Corner rounding of desktop icon tiles (0–24 px, default 12 px)',
+        'Tile corner rounding (0–24 px)',
         settings.border_radius(), 0, 24, 2, (v) => settings.set_border_radius(v),
     );
     return { rows: [width_row, radius_row], width_spin, radius_spin };
 }
 
+function build_suite_sync_row(settings, cleanups = null) {
+    const btn_label = 'Sync Style Across Suite';
+    const row = new Adw.ActionRow({
+        title: 'Sync Style Across Suite',
+        subtitle: 'Apply border color, width, and radius across Studio 2201 extensions',
+    });
+    const button = new Gtk.Button({ label: btn_label, valign: Gtk.Align.CENTER, css_classes: ['pill'] });
+    let reset_id = 0;
+    const clear_reset = (restore = false) => {
+        if (reset_id !== 0) {
+            GLib.Source.remove(reset_id);
+            reset_id = 0;
+        }
+        if (restore) button.set_label(btn_label);
+    };
+    button.connect('clicked', () => {
+        const color_count = sync_color_across_suite(settings.border_color_rgba());
+        const geom_count = sync_geometry_across_suite(settings.border_width(), settings.border_radius());
+        const count = Math.max(color_count, geom_count);
+        button.set_label(`Synced (${count})`);
+        clear_reset(false);
+        reset_id = GLib.timeout_add_seconds(GLib.PRIORITY_DEFAULT, 3, () => {
+            reset_id = 0;
+            button.set_label(btn_label);
+            return GLib.SOURCE_REMOVE;
+        });
+        GLib.Source.set_name_by_id(reset_id, '[desk] suite-sync-reset');
+    });
+    row.connect('unmap', () => clear_reset(true));
+    cleanups?.push(() => clear_reset(false));
+    row.add_suffix(button);
+    row.activatable_widget = button;
+    return row;
+}
+
 function sync_appearance_state(settings, widgets) {
-    const { dark_switch, show_switch, width_spin, radius_spin, color_button, preset_combo } = widgets;
+    const { dark_switch, border_expander, width_spin, radius_spin, color_button, preset_combo } = widgets;
     if (dark_switch.active !== settings.dark_text_in_labels()) dark_switch.active = settings.dark_text_in_labels();
-    if (show_switch.active !== settings.show_selection_border()) show_switch.active = settings.show_selection_border();
+    const show_border = settings.show_selection_border();
+    if (border_expander.enable_expansion !== show_border) {
+        border_expander.enable_expansion = show_border;
+        border_expander.expanded = show_border;
+    }
     if (width_spin.get_value_as_int() !== settings.border_width()) width_spin.set_value(settings.border_width());
     if (radius_spin.get_value_as_int() !== settings.border_radius()) radius_spin.set_value(settings.border_radius());
     const next_color = settings.border_color_rgba();
@@ -163,27 +140,41 @@ function sync_appearance_state(settings, widgets) {
 
 export function build_appearance_page(ext_settings, settings, signals, cleanups = null) {
     const page = new Adw.PreferencesPage({
-        title: 'Appearance & Borders',
+        title: 'Appearance',
         icon_name: 'applications-graphics-symbolic',
     });
     const label = build_label_group(settings);
     page.add(label.group);
 
     const borders = new Adw.PreferencesGroup({
-        title: 'Selection &amp; Hover Accent Borders',
-        description: 'Match desktop icon selection rings with Tile active windows and Dock dock borders',
+        title: 'Accent Border',
+        description: 'Match desktop icon borders with Tile active windows and Dock borders',
     });
-    const show = build_border_switch_row(settings);
+    const show_border = settings.show_selection_border();
+    const border_expander = new Adw.ExpanderRow({
+        title: 'Selection &amp; Hover Border',
+        subtitle: 'Draw an accent border around hovered and selected icons',
+        show_enable_switch: true,
+        enable_expansion: show_border,
+        expanded: show_border,
+    });
+    border_expander.connect('notify::enable-expansion', () => {
+        const enabled = border_expander.enable_expansion;
+        settings.set_show_selection_border(enabled);
+        if (!enabled) border_expander.expanded = false;
+    });
+
     const color = build_border_color_row(settings);
     const preset = build_preset_row(settings, color.button);
-    const suite_rows = build_suite_sync_rows(ext_settings, settings, cleanups);
     const metrics = build_border_metric_rows(settings);
-    for (const r of [show.row, color.row, preset.row, ...suite_rows, ...metrics.rows]) borders.add(r);
+    const sync_row = build_suite_sync_row(settings, cleanups);
+    for (const r of [color.row, preset.row, ...metrics.rows, sync_row]) border_expander.add_row(r);
+    borders.add(border_expander);
     page.add(borders);
 
     const widgets = {
         dark_switch: label.switch_widget,
-        show_switch: show.switch_widget,
+        border_expander,
         width_spin: metrics.width_spin,
         radius_spin: metrics.radius_spin,
         color_button: color.button,
